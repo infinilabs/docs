@@ -315,6 +315,10 @@ GET _ilm/policy
 
 更新已有策略。必须在请求中指定 `if_seq_no` 和 `if_primary_term` 进行乐观并发控制。
 
+先通过 `GET /_ilm/policy/{policyID}` 获取最新的 `_seq_no` 和 `_primary_term`。PUT 成功表示新策略已保存；受管索引在下一次有效调度时尝试应用安全的变更，无需为更新同一策略再次调用 `change_policy`。这不表示所有索引已经执行完新策略。
+
+无法安全替换当前执行步骤的变更会保留当前阶段已保存的定义，例如改动正在执行的快照操作，或改变动作顺序。已开始的可搜索快照迁移不会因 PUT 改写其仓库、快照名或目标索引身份。可通过 `/_ilm/explain/{index}` 的 `phase_execution`、`step` 和 `info` 查看实际使用的阶段定义及刷新状态；更换策略 ID 使用[变更索引策略](#change-policy)。
+
 #### 请求
 
 ```
@@ -991,16 +995,20 @@ PUT _ilm/policy/conditional_delete_policy
 
 ---
 
-### snapshot
+### snapshot {#snapshot}
 
-将索引创建为快照备份。
+将索引创建为快照备份，或在备份后自动挂载为[可搜索快照]({{< relref "/docs/features/data-retention/searchable-snapshot" >}})。
 
-**执行步骤**：执行快照 → 等待快照完成（共 2 步）。
+- 省略 `searchable` 或设置为 `false`：执行快照 → 等待完成，保持普通备份行为。
+- 设置 `searchable: true`：检查归档条件 → 阻止源索引写入并固定数据 → 创建完整快照 → 挂载冷索引 → 校验 → 原子切换别名 → 完成归档。后续配置了 `delete` 才会删除本地源索引。
 
 | 参数         | 描述                               | 类型     | 是否必需 |
 | ------------ | ---------------------------------- | -------- | -------- |
 | `repository` | 已注册的快照仓库名称。               | `string` | 是       |
 | `snapshot`   | 快照名称。支持 Mustache 模板变量。    | `string` | 是       |
+| `searchable` | 是否继续自动挂载并接管查询别名，默认 `false`。 | `boolean` | 否 |
+
+普通备份示例：
 
 ```json
 PUT _ilm/policy/my_policy
@@ -1019,6 +1027,141 @@ PUT _ilm/policy/my_policy
   }
 }
 ```
+
+#### 自动归档的前提 {#searchable-snapshot-prerequisites}
+
+自动挂载功能要求 Easysearch 3.0 及以上，且集群所有节点均支持该功能。含 2.x 节点的集群不能启用。需要预先注册原快照搜索支持且可写的仓库，包括文件系统仓库 `fs` 和对象存储仓库 `s3`（包括兼容 S3 的 MinIO），并配置至少一个具备 `search` 角色的节点；仓库和凭据配置见[可搜索快照前置条件]({{< relref "/docs/features/data-retention/searchable-snapshot#前置条件" >}})。
+
+自动归档需要创建新快照，因此不能使用只读仓库。使用 `fs` 时，相关 master、data 和 search 节点须配置 `path.repo` 并访问同一共享目录；仓库目录应独立于源索引数据目录。删除源索引不会删除仓库中的快照，文件系统仓库及搜索缓存仍占用磁盘。
+
+源索引须为已打开的普通本地索引，至少有一个读别名，且不再是任何别名的有效写索引。系统索引、隐藏索引、data stream backing index、已挂载的快照索引、CCR follower 和仍被 Rollup 作业引用的源索引不支持自动归档。使用 CCR 的环境还需确认没有远端 follower 依赖待归档的源索引。
+
+每个策略只允许一个 `searchable: true` 的 snapshot。修改源数据的动作应在它之前完成；它之后仅允许一个 `delete` 或结束策略，不能再执行 rollover、shrink、另一次 snapshot 等动作。
+
+#### 配置自动挂载和删源 {#automatic-searchable-snapshot}
+
+以下示例使用已注册的 `my-repo` 仓库：索引先 rollover，创建满 7 天后进入 cold，归档校验和别名切换成功后删除本地源索引。`7d` 可按需要调整。
+
+```json
+PUT /_ilm/policy/logs-to-s3
+{
+  "policy": {
+    "phases": {
+      "hot": {
+        "actions": {
+          "rollover": {
+            "max_age": "1d",
+            "max_size": "50gb"
+          }
+        }
+      },
+      "cold": {
+        "min_age": "7d",
+        "actions": {
+          "snapshot": {
+            "repository": "my-repo",
+            "snapshot": "archive-{{ctx.index}}",
+            "searchable": true
+          },
+          "delete": {}
+        }
+      }
+    }
+  }
+}
+```
+
+`min_age` 按**源索引创建时间**计算，不按 rollover 时间或文档时间计算。整索引到龄后，还需等待调度及各归档步骤完成，不保证恰好在第 7 天切换。较晚写入同一索引的文档可能不足 7 天；需要按文档时间保证热数据保留期时，应结合时间桶、迟到数据路由和写入范围设计策略。
+
+索引模板绑定策略，并为每一代热索引添加只读查询别名：
+
+```json
+PUT /_index_template/logs-hot
+{
+  "index_patterns": ["logs-hot-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 1,
+      "index.lifecycle.name": "logs-to-s3",
+      "index.lifecycle.rollover_alias": "logs-write"
+    },
+    "aliases": {
+      "logs-read": { "is_write_index": false }
+    }
+  }
+}
+```
+
+创建第一代写索引。`logs-write` 的写索引标志只在这里指定，由 rollover 维护后续写入目标：
+
+```json
+PUT /logs-hot-000001
+{
+  "aliases": {
+    "logs-write": { "is_write_index": true }
+  }
+}
+```
+
+通过 `logs-write` 写入，通过 `logs-read` 查询。rollover 后，写别名指向新一代热索引，旧索引才满足归档的写别名前提。归档成功时，旧索引的读别名成员原子替换为冷索引，其他热索引成员保留；业务继续查询同一个 `logs-read`，不会同时通过该别名读到源和冷目标的重复数据。
+
+```json
+POST /logs-read/_search?allow_partial_search_results=false
+{
+  "query": { "match_all": {} },
+  "track_total_hits": true
+}
+```
+
+`allow_partial_search_results=false` 用于要求完整结果，冷分片不可用时请求会明确失败，避免把仅含热数据的部分结果当成完整结果。
+
+#### 源索引和冷索引的保留方式
+
+- 保留本地源：从上例移除 `delete`。完成后，源索引保留只读，退出原读别名；通过读别名查询的是冷目标和其他热索引。
+- 清理本地源：保留 `delete: {}`。只有快照完整、冷目标校验成功、别名已切换且删除检查通过，才会删除源索引。已有 `timestamp_field`、`min_data_age` 等[删除条件](#delete)仍会继续限制实际清理时间。
+- 新冷目标默认 `index.number_of_replicas=0`、`index.auto_expand_replicas=false`，至少一个可承载冷分片的 `search` 节点即可；热索引的副本设置不变。已登记冷目标的重入不会覆盖用户后来调整的副本数。
+- `delete` 清理的是本地源索引，不是冷目标或远端快照。该策略不定义冷数据的最终过期删除；已挂载目标仍引用的快照必须保留，删除此类快照会被拒绝。对象存储生命周期规则也不能绕过这一要求。
+
+冷目标由系统命名为 `cold-<源索引名>-<源UUID摘要>`，快照名会在模板展开结果后附加迁移标识。使用 explain 或仓库查询获取实际名称，不手工预建同名目标。冷目标关闭自动托管，不会再次套用源策略执行同一轮归档。删除源后，已有搜索上下文可能延迟源文件释放；`search` 节点仍需要本地元数据和缓存空间。
+
+#### 权限要求 {#searchable-snapshot-permissions}
+
+生产环境使用正常业务账号及[角色权限]({{< relref "/docs/operations/security/access-control/users-roles" >}})配置归档，无需证书管理员身份执行策略。S3 仓库凭据属于节点的 S3 客户端配置，与策略执行用户的权限分别管理。
+
+| 范围 | 需要的权限 |
+| --- | --- |
+| 策略管理 | 创建/更新策略、绑定索引、查看 explain，以及需要时的 retry/remove/change_policy |
+| 快照操作 | 查询仓库、创建和查询快照、restore；可结合现有 `manage_snapshots` 权限组配置 |
+| 源索引 | 统计、完整读取、写入保护、refresh/flush、别名管理；配置删源时还需删除权限 |
+| 冷目标及别名 | 冷目标名称范围的创建、写入和完整读取权限，以及切换涉及的别名和其他成员索引的相应权限 |
+
+例如源索引为 `logs-hot-*` 时，授权范围还需覆盖 `cold-logs-hot-*`、`logs-read`、`logs-write` 和别名涉及的索引，不能只授权热源。归档执行身份对源和目标的读取不能受适用的 DLS、FLS 或字段掩码限制，否则不能证明完整数据一致性，迁移会拒绝执行。查询用户可按业务需要另行配置读取权限。
+
+执行阶段会重新核验策略角色的当前权限，撤权可能使后续步骤失败；这不表示每次调度都会重新认证外部身份源或刷新其组成员。启用审计时沿用现有审计配置和读取权限，普通归档角色不会因此获得 `audit_log` 或其 backing index 的读取权。
+
+#### 查看进度和恢复失败 {#searchable-snapshot-recovery}
+
+```http
+GET /_ilm/explain/logs-hot-000001
+```
+
+结合 `step.step_status`、`info`、`migration` 和 `phase_execution` 判断进度。`condition_not_met` 表示等待条件，例如年龄、并发名额或分片就绪，不等同操作失败；`completed` 仅表示对应步骤完成，应继续查看迁移状态及查询结果。
+
+| 观察结果 | 处理方式 |
+| --- | --- |
+| 别名尚未切换，归档等待或失败 | 源数据仍保留，已经设置的写入保护继续保留；按 `info` 排查仓库、权限、分配或并发名额 |
+| 别名已切换，删源尚未完成 | 读别名已查询冷目标，源继续保留；检查删除年龄条件、权限及冷分片是否就绪 |
+| 操作已失败 | 先修复具体原因，再对源索引调用下方 retry；PUT 更新策略本身不代替失败重试 |
+| 源已删除 | 对源调用 explain 返回 404 属正常现象；通过读别名查询，或检查冷目标设置和对应快照 |
+
+```http
+POST /_ilm/retry/logs-hot-000001
+```
+
+重试会对账已有迁移的快照和目标，不把 `FAILED`、`PARTIAL` 快照当作成功。不要为重试手工覆盖、删除仍被迁移引用的快照，或创建同名目标。移除/更换策略不会自动把已切换的别名迁回源索引、恢复源写入或释放快照引用；相关控制接口仍须结合当前迁移状态使用。
+
+同策略的安全修改按[更新策略](#update-policy)在后续有效调度时应用。新策略保存成功、某个步骤完成或集群 green，均不能单独证明完整归档和删源已经完成。
 
 ---
 

@@ -431,7 +431,7 @@ if(location.hash){const id=decodeURIComponent(location.hash.slice(1));if(idToLi.
   <span style=color:#ff79c6>&#34;total_policies&#34;</span>: <span style=color:#bd93f9>1</span>
 }
 </code></pre></div><hr><h3 id=update-policy>更新策略
-<a class=anchor href=#update-policy>#</a></h3><p>更新已有策略。必须在请求中指定 <code>if_seq_no</code> 和 <code>if_primary_term</code> 进行乐观并发控制。</p><h4 id=请求-3>请求
+<a class=anchor href=#update-policy>#</a></h3><p>更新已有策略。必须在请求中指定 <code>if_seq_no</code> 和 <code>if_primary_term</code> 进行乐观并发控制。</p><p>先通过 <code>GET /_ilm/policy/{policyID}</code> 获取最新的 <code>_seq_no</code> 和 <code>_primary_term</code>。PUT 成功表示新策略已保存；受管索引在下一次有效调度时尝试应用安全的变更，无需为更新同一策略再次调用 <code>change_policy</code>。这不表示所有索引已经执行完新策略。</p><p>无法安全替换当前执行步骤的变更会保留当前阶段已保存的定义，例如改动正在执行的快照操作，或改变动作顺序。已开始的可搜索快照迁移不会因 PUT 改写其仓库、快照名或目标索引身份。可通过 <code>/_ilm/explain/{index}</code> 的 <code>phase_execution</code>、<code>step</code> 和 <code>info</code> 查看实际使用的阶段定义及刷新状态；更换策略 ID 使用<a href=#change-policy>变更索引策略</a>。</p><h4 id=请求-3>请求
 <a class=anchor href=#%e8%af%b7%e6%b1%82-3>#</a></h4><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-fallback data-lang=fallback>PUT _ilm/policy/{policyID}?if_seq_no=27&amp;if_primary_term=2
 </code></pre></div><p>请求体格式与创建策略相同。</p><h4 id=请求示例>请求示例
 <a class=anchor href=#%e8%af%b7%e6%b1%82%e7%a4%ba%e4%be%8b>#</a></h4><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-json data-lang=json>PUT _ilm/policy/my_lifecycle?if_seq_no=<span style=color:#bd93f9>27</span>&amp;if_primary_term=<span style=color:#bd93f9>2</span>
@@ -780,7 +780,7 @@ if(location.hash){const id=decodeURIComponent(location.hash.slice(1));if(idToLi.
   }
 }
 </code></pre></div><p>上面的示例中，即使索引满足了 30 天的 <code>min_age</code> 条件进入删除阶段，也只有当索引中最新的文档（基于 <code>@timestamp</code> 字段）已经至少 90 天未更新时，才会执行实际的删除操作。</p><hr><h3 id=snapshot>snapshot
-<a class=anchor href=#snapshot>#</a></h3><p>将索引创建为快照备份。</p><p><strong>执行步骤</strong>：执行快照 → 等待快照完成（共 2 步）。</p><table><thead><tr><th>参数</th><th>描述</th><th>类型</th><th>是否必需</th></tr></thead><tbody><tr><td><code>repository</code></td><td>已注册的快照仓库名称。</td><td><code>string</code></td><td>是</td></tr><tr><td><code>snapshot</code></td><td>快照名称。支持 Mustache 模板变量。</td><td><code>string</code></td><td>是</td></tr></tbody></table><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-json data-lang=json>PUT _ilm/policy/my_policy
+<a class=anchor href=#snapshot>#</a></h3><p>将索引创建为快照备份，或在备份后自动挂载为<a href=/easysearch/main/docs/features/data-retention/searchable-snapshot/>可搜索快照</a>。</p><ul><li>省略 <code>searchable</code> 或设置为 <code>false</code>：执行快照 → 等待完成，保持普通备份行为。</li><li>设置 <code>searchable: true</code>：检查归档条件 → 阻止源索引写入并固定数据 → 创建完整快照 → 挂载冷索引 → 校验 → 原子切换别名 → 完成归档。后续配置了 <code>delete</code> 才会删除本地源索引。</li></ul><table><thead><tr><th>参数</th><th>描述</th><th>类型</th><th>是否必需</th></tr></thead><tbody><tr><td><code>repository</code></td><td>已注册的快照仓库名称。</td><td><code>string</code></td><td>是</td></tr><tr><td><code>snapshot</code></td><td>快照名称。支持 Mustache 模板变量。</td><td><code>string</code></td><td>是</td></tr><tr><td><code>searchable</code></td><td>是否继续自动挂载并接管查询别名，默认 <code>false</code>。</td><td><code>boolean</code></td><td>否</td></tr></tbody></table><p>普通备份示例：</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-json data-lang=json>PUT _ilm/policy/my_policy
 {
   <span style=color:#ff79c6>&#34;policy&#34;</span>: {
     <span style=color:#ff79c6>&#34;phases&#34;</span>: {
@@ -795,7 +795,66 @@ if(location.hash){const id=decodeURIComponent(location.hash.slice(1));if(idToLi.
     }
   }
 }
-</code></pre></div><hr><h3 id=shrink>shrink
+</code></pre></div><h4 id=searchable-snapshot-prerequisites>自动归档的前提
+<a class=anchor href=#searchable-snapshot-prerequisites>#</a></h4><p>自动挂载功能要求 Easysearch 3.0 及以上，且集群所有节点均支持该功能。含 2.x 节点的集群不能启用。需要预先注册原快照搜索支持且可写的仓库，包括文件系统仓库 <code>fs</code> 和对象存储仓库 <code>s3</code>（包括兼容 S3 的 MinIO），并配置至少一个具备 <code>search</code> 角色的节点；仓库和凭据配置见<a href=/easysearch/main/docs/features/data-retention/searchable-snapshot/#前置条件>可搜索快照前置条件</a>。</p><p>自动归档需要创建新快照，因此不能使用只读仓库。使用 <code>fs</code> 时，相关 master、data 和 search 节点须配置 <code>path.repo</code> 并访问同一共享目录；仓库目录应独立于源索引数据目录。删除源索引不会删除仓库中的快照，文件系统仓库及搜索缓存仍占用磁盘。</p><p>源索引须为已打开的普通本地索引，至少有一个读别名，且不再是任何别名的有效写索引。系统索引、隐藏索引、data stream backing index、已挂载的快照索引、CCR follower 和仍被 Rollup 作业引用的源索引不支持自动归档。使用 CCR 的环境还需确认没有远端 follower 依赖待归档的源索引。</p><p>每个策略只允许一个 <code>searchable: true</code> 的 snapshot。修改源数据的动作应在它之前完成；它之后仅允许一个 <code>delete</code> 或结束策略，不能再执行 rollover、shrink、另一次 snapshot 等动作。</p><h4 id=automatic-searchable-snapshot>配置自动挂载和删源
+<a class=anchor href=#automatic-searchable-snapshot>#</a></h4><p>以下示例使用已注册的 <code>my-repo</code> 仓库：索引先 rollover，创建满 7 天后进入 cold，归档校验和别名切换成功后删除本地源索引。<code>7d</code> 可按需要调整。</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-json data-lang=json>PUT /_ilm/policy/logs-to-s<span style=color:#bd93f9>3</span>
+{
+  <span style=color:#ff79c6>&#34;policy&#34;</span>: {
+    <span style=color:#ff79c6>&#34;phases&#34;</span>: {
+      <span style=color:#ff79c6>&#34;hot&#34;</span>: {
+        <span style=color:#ff79c6>&#34;actions&#34;</span>: {
+          <span style=color:#ff79c6>&#34;rollover&#34;</span>: {
+            <span style=color:#ff79c6>&#34;max_age&#34;</span>: <span style=color:#f1fa8c>&#34;1d&#34;</span>,
+            <span style=color:#ff79c6>&#34;max_size&#34;</span>: <span style=color:#f1fa8c>&#34;50gb&#34;</span>
+          }
+        }
+      },
+      <span style=color:#ff79c6>&#34;cold&#34;</span>: {
+        <span style=color:#ff79c6>&#34;min_age&#34;</span>: <span style=color:#f1fa8c>&#34;7d&#34;</span>,
+        <span style=color:#ff79c6>&#34;actions&#34;</span>: {
+          <span style=color:#ff79c6>&#34;snapshot&#34;</span>: {
+            <span style=color:#ff79c6>&#34;repository&#34;</span>: <span style=color:#f1fa8c>&#34;my-repo&#34;</span>,
+            <span style=color:#ff79c6>&#34;snapshot&#34;</span>: <span style=color:#f1fa8c>&#34;archive-{{ctx.index}}&#34;</span>,
+            <span style=color:#ff79c6>&#34;searchable&#34;</span>: <span style=color:#ff79c6>true</span>
+          },
+          <span style=color:#ff79c6>&#34;delete&#34;</span>: {}
+        }
+      }
+    }
+  }
+}
+</code></pre></div><p><code>min_age</code> 按<strong>源索引创建时间</strong>计算，不按 rollover 时间或文档时间计算。整索引到龄后，还需等待调度及各归档步骤完成，不保证恰好在第 7 天切换。较晚写入同一索引的文档可能不足 7 天；需要按文档时间保证热数据保留期时，应结合时间桶、迟到数据路由和写入范围设计策略。</p><p>索引模板绑定策略，并为每一代热索引添加只读查询别名：</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-json data-lang=json>PUT /_index_template/logs-hot
+{
+  <span style=color:#ff79c6>&#34;index_patterns&#34;</span>: [<span style=color:#f1fa8c>&#34;logs-hot-*&#34;</span>],
+  <span style=color:#ff79c6>&#34;template&#34;</span>: {
+    <span style=color:#ff79c6>&#34;settings&#34;</span>: {
+      <span style=color:#ff79c6>&#34;number_of_shards&#34;</span>: <span style=color:#bd93f9>1</span>,
+      <span style=color:#ff79c6>&#34;number_of_replicas&#34;</span>: <span style=color:#bd93f9>1</span>,
+      <span style=color:#ff79c6>&#34;index.lifecycle.name&#34;</span>: <span style=color:#f1fa8c>&#34;logs-to-s3&#34;</span>,
+      <span style=color:#ff79c6>&#34;index.lifecycle.rollover_alias&#34;</span>: <span style=color:#f1fa8c>&#34;logs-write&#34;</span>
+    },
+    <span style=color:#ff79c6>&#34;aliases&#34;</span>: {
+      <span style=color:#ff79c6>&#34;logs-read&#34;</span>: { <span style=color:#ff79c6>&#34;is_write_index&#34;</span>: <span style=color:#ff79c6>false</span> }
+    }
+  }
+}
+</code></pre></div><p>创建第一代写索引。<code>logs-write</code> 的写索引标志只在这里指定，由 rollover 维护后续写入目标：</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-json data-lang=json>PUT /logs-hot<span style=color:#bd93f9>-000001</span>
+{
+  <span style=color:#ff79c6>&#34;aliases&#34;</span>: {
+    <span style=color:#ff79c6>&#34;logs-write&#34;</span>: { <span style=color:#ff79c6>&#34;is_write_index&#34;</span>: <span style=color:#ff79c6>true</span> }
+  }
+}
+</code></pre></div><p>通过 <code>logs-write</code> 写入，通过 <code>logs-read</code> 查询。rollover 后，写别名指向新一代热索引，旧索引才满足归档的写别名前提。归档成功时，旧索引的读别名成员原子替换为冷索引，其他热索引成员保留；业务继续查询同一个 <code>logs-read</code>，不会同时通过该别名读到源和冷目标的重复数据。</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-json data-lang=json>POST /logs-read/_search?allow_partial_search_results=<span style=color:#ff79c6>false</span>
+{
+  <span style=color:#ff79c6>&#34;query&#34;</span>: { <span style=color:#ff79c6>&#34;match_all&#34;</span>: {} },
+  <span style=color:#ff79c6>&#34;track_total_hits&#34;</span>: <span style=color:#ff79c6>true</span>
+}
+</code></pre></div><p><code>allow_partial_search_results=false</code> 用于要求完整结果，冷分片不可用时请求会明确失败，避免把仅含热数据的部分结果当成完整结果。</p><h4 id=源索引和冷索引的保留方式>源索引和冷索引的保留方式
+<a class=anchor href=#%e6%ba%90%e7%b4%a2%e5%bc%95%e5%92%8c%e5%86%b7%e7%b4%a2%e5%bc%95%e7%9a%84%e4%bf%9d%e7%95%99%e6%96%b9%e5%bc%8f>#</a></h4><ul><li>保留本地源：从上例移除 <code>delete</code>。完成后，源索引保留只读，退出原读别名；通过读别名查询的是冷目标和其他热索引。</li><li>清理本地源：保留 <code>delete: {}</code>。只有快照完整、冷目标校验成功、别名已切换且删除检查通过，才会删除源索引。已有 <code>timestamp_field</code>、<code>min_data_age</code> 等<a href=#delete>删除条件</a>仍会继续限制实际清理时间。</li><li>新冷目标默认 <code>index.number_of_replicas=0</code>、<code>index.auto_expand_replicas=false</code>，至少一个可承载冷分片的 <code>search</code> 节点即可；热索引的副本设置不变。已登记冷目标的重入不会覆盖用户后来调整的副本数。</li><li><code>delete</code> 清理的是本地源索引，不是冷目标或远端快照。该策略不定义冷数据的最终过期删除；已挂载目标仍引用的快照必须保留，删除此类快照会被拒绝。对象存储生命周期规则也不能绕过这一要求。</li></ul><p>冷目标由系统命名为 <code>cold-&lt;源索引名>-&lt;源UUID摘要></code>，快照名会在模板展开结果后附加迁移标识。使用 explain 或仓库查询获取实际名称，不手工预建同名目标。冷目标关闭自动托管，不会再次套用源策略执行同一轮归档。删除源后，已有搜索上下文可能延迟源文件释放；<code>search</code> 节点仍需要本地元数据和缓存空间。</p><h4 id=searchable-snapshot-permissions>权限要求
+<a class=anchor href=#searchable-snapshot-permissions>#</a></h4><p>生产环境使用正常业务账号及<a href=/easysearch/main/docs/operations/security/access-control/users-roles/>角色权限</a>配置归档，无需证书管理员身份执行策略。S3 仓库凭据属于节点的 S3 客户端配置，与策略执行用户的权限分别管理。</p><table><thead><tr><th>范围</th><th>需要的权限</th></tr></thead><tbody><tr><td>策略管理</td><td>创建/更新策略、绑定索引、查看 explain，以及需要时的 retry/remove/change_policy</td></tr><tr><td>快照操作</td><td>查询仓库、创建和查询快照、restore；可结合现有 <code>manage_snapshots</code> 权限组配置</td></tr><tr><td>源索引</td><td>统计、完整读取、写入保护、refresh/flush、别名管理；配置删源时还需删除权限</td></tr><tr><td>冷目标及别名</td><td>冷目标名称范围的创建、写入和完整读取权限，以及切换涉及的别名和其他成员索引的相应权限</td></tr></tbody></table><p>例如源索引为 <code>logs-hot-*</code> 时，授权范围还需覆盖 <code>cold-logs-hot-*</code>、<code>logs-read</code>、<code>logs-write</code> 和别名涉及的索引，不能只授权热源。归档执行身份对源和目标的读取不能受适用的 DLS、FLS 或字段掩码限制，否则不能证明完整数据一致性，迁移会拒绝执行。查询用户可按业务需要另行配置读取权限。</p><p>执行阶段会重新核验策略角色的当前权限，撤权可能使后续步骤失败；这不表示每次调度都会重新认证外部身份源或刷新其组成员。启用审计时沿用现有审计配置和读取权限，普通归档角色不会因此获得 <code>audit_log</code> 或其 backing index 的读取权。</p><h4 id=searchable-snapshot-recovery>查看进度和恢复失败
+<a class=anchor href=#searchable-snapshot-recovery>#</a></h4><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-http data-lang=http>GET /_ilm/explain/logs-hot-000001
+</code></pre></div><p>结合 <code>step.step_status</code>、<code>info</code>、<code>migration</code> 和 <code>phase_execution</code> 判断进度。<code>condition_not_met</code> 表示等待条件，例如年龄、并发名额或分片就绪，不等同操作失败；<code>completed</code> 仅表示对应步骤完成，应继续查看迁移状态及查询结果。</p><table><thead><tr><th>观察结果</th><th>处理方式</th></tr></thead><tbody><tr><td>别名尚未切换，归档等待或失败</td><td>源数据仍保留，已经设置的写入保护继续保留；按 <code>info</code> 排查仓库、权限、分配或并发名额</td></tr><tr><td>别名已切换，删源尚未完成</td><td>读别名已查询冷目标，源继续保留；检查删除年龄条件、权限及冷分片是否就绪</td></tr><tr><td>操作已失败</td><td>先修复具体原因，再对源索引调用下方 retry；PUT 更新策略本身不代替失败重试</td></tr><tr><td>源已删除</td><td>对源调用 explain 返回 404 属正常现象；通过读别名查询，或检查冷目标设置和对应快照</td></tr></tbody></table><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-http data-lang=http>POST /_ilm/retry/logs-hot-000001
+</code></pre></div><p>重试会对账已有迁移的快照和目标，不把 <code>FAILED</code>、<code>PARTIAL</code> 快照当作成功。不要为重试手工覆盖、删除仍被迁移引用的快照，或创建同名目标。移除/更换策略不会自动把已切换的别名迁回源索引、恢复源写入或释放快照引用；相关控制接口仍须结合当前迁移状态使用。</p><p>同策略的安全修改按<a href=#update-policy>更新策略</a>在后续有效调度时应用。新策略保存成功、某个步骤完成或集群 green，均不能单独证明完整归档和删源已经完成。</p><hr><h3 id=shrink>shrink
 <a class=anchor href=#shrink>#</a></h3><p>将索引缩小到更少的主分片数量。</p><p><strong>执行步骤</strong>：迁移分片 → 等待迁移完成 → 执行缩小 → 等待缩小完成（共 4 步）。</p><p>必须指定以下三个参数中的<strong>恰好一个</strong>来确定目标分片数：</p><table><thead><tr><th>参数</th><th>描述</th><th>类型</th><th>验证</th></tr></thead><tbody><tr><td><code>num_new_shards</code></td><td>目标主分片数量。</td><td><code>int</code></td><td>必须 > 0</td></tr><tr><td><code>max_shard_size</code></td><td>每个分片的最大大小，系统据此计算分片数。</td><td><code>string</code></td><td>必须 > 0</td></tr><tr><td><code>percentage_of_source_shards</code></td><td>目标分片数为原分片数的百分比。</td><td><code>double</code></td><td>必须 > 0.0 且 &lt; 1.0</td></tr></tbody></table><table><thead><tr><th>可选参数</th><th>描述</th><th>类型</th><th>默认值</th></tr></thead><tbody><tr><td><code>target_index_name_template</code></td><td>目标索引名称模板（Mustache 格式，语言须为 <code>mustache</code>）。</td><td><code>object</code></td><td>无</td></tr><tr><td><code>aliases</code></td><td>新索引的别名列表。</td><td><code>array</code></td><td>无</td></tr><tr><td><code>force_unsafe</code></td><td>是否允许不安全缩小。</td><td><code>boolean</code></td><td>无</td></tr></tbody></table><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-json data-lang=json>PUT _ilm/policy/my_policy
 {
   <span style=color:#ff79c6>&#34;policy&#34;</span>: {
