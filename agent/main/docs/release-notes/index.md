@@ -2,7 +2,7 @@
 title: "Release Notes"
 date: 0001-01-01
 summary: "Release Notes #  Information about release notes of INFINI Agent is provided here.
-Latest (In development) #  ❌ Breaking changes #  🚀 Features #  🐛 Bug fix #   fix: Prevent the logs processor from leaking goroutines and file descriptors when file collection stops before reaching the end of a file.  ✈️ Improvements #  1.33.0 (2026-10-22) #  ❌ Breaking changes #  🚀 Features #   feat: Support Elasticsearch API compatibility mode and the reported Elasticsearch version when creating or joining a cluster."
+Latest (In development) #  ❌ Breaking changes #  🚀 Features #  🐛 Bug fix #  ✈️ Improvements #  1.33.0 (2026-10-22) #  ❌ Breaking changes #  🚀 Features #   feat: Support Elasticsearch API compatibility mode and the reported Elasticsearch version when creating or joining a cluster. feat: Allow separate security and HTTP TLS settings during cluster creation."
 ---
 
 
@@ -14,7 +14,6 @@ Information about release notes of INFINI Agent is provided here.
 ### ❌ Breaking changes  
 ### 🚀 Features  
 ### 🐛 Bug fix  
-- fix: Prevent the logs processor from leaking goroutines and file descriptors when file collection stops before reaching the end of a file.
 ### ✈️ Improvements  
 
 
