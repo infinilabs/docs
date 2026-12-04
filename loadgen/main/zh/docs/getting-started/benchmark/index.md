@@ -4,8 +4,7 @@ date: 0001-01-01
 summary: "性能测试 #  INFINI Loadgen 是一款专为 Easysearch、Elasticsearch、OpenSearch 设计的轻量级性能测试工具。
 Loadgen 的特点：
  性能强劲 轻量级无依赖 支持模板化参数随机 支持高并发 支持压测端均衡流量控制 支持服务端返回值校验   下载地址：https://release.infinilabs.com/loadgen/
- 如果你希望直接参考仓库内的实战样例（压测、变量、JSON 断言、语料驱动等），请继续阅读：
-  使用场景与实战示例  Loadgen #  Loadgen 使用非常简单，下载解压之后会得到三个文件，一个可执行程序、一个配置文件 loadgen.yml 以及用于运行测试的 loadgen.dsl，配置文件样例如下：
+ Loadgen #  Loadgen 使用非常简单，下载解压之后会得到三个文件，一个可执行程序、一个配置文件 loadgen.yml 以及用于运行测试的 loadgen.dsl，配置文件样例如下：
 env: ES_USERNAME: elastic ES_PASSWORD: elastic ES_ENDPOINT: http://localhost:8000 测试文件样例如下：
 # runner: { # // total_rounds: 1 # no_warm: false, # // Whether to log all requests # log_requests: false, # // Whether to log all requests with the specified response status # log_status_codes: [0, 500], # assert_invalid: false, # assert_error: false, # }, # variables: [ # { # name: &#34;ip&#34;, # type: &#34;file&#34;, # path: &#34;dict/ip."
 ---
@@ -25,10 +24,6 @@ Loadgen 的特点：
 - 支持服务端返回值校验
 
 > 下载地址：<https://release.infinilabs.com/loadgen/>
-
-如果你希望直接参考仓库内的实战样例（压测、变量、JSON 断言、语料驱动等），请继续阅读：
-
-- [使用场景与实战示例]({{< relref "/docs/getting-started/use-cases" >}})
 
 ## Loadgen
 
@@ -156,36 +151,6 @@ POST $[[env.ES_ENDPOINT]]/medcl/_search
 ### 运行模式设置
 
 默认配置下，Loadgen 会以性能测试模式运行，在指定时间（`-d`）内重复执行 `requests` 里的所有请求。如果只需要检查一次测试结果，可以通过 `runner.total_rounds` 来设置 `requests` 的执行次数。
-
-### CLI 参数清单（常用）
-
-```bash
-loadgen -run loadgen.dsl -config loadgen.yml -d 60 -c 100 -r 1000 -l 50000 -timeout 60 -compress
-```
-
-常用命令参数：
-
-- `-run`
-- `-config`
-- `-d`
-- `-c`
-- `-r`
-- `-l`
-- `-compress`
-- `-timeout`
-- `-dial-timeout`
-- `-read-timeout`
-- `-write-timeout`
-- `-cpu`
-- `-mem`
-- `-log`
-- `-debug`
-
-使用建议：
-
-- 第一步先用 `runner.total_rounds: 1` 验证逻辑和断言
-- 第二步再开启时长与并发参数压测
-- 第三步固定 QPS 或总请求量做可对比基线
 
 ### HTTP 响应头处理
 
@@ -546,13 +511,9 @@ tests:
   # The relative path of test cases under `LR_TEST_DIR`
   #
   # - gateway.yml: (Optional) the configuration to start the INFINI Gateway dynamically.
-  #   When present, the gateway is started via `LR_GATEWAY_CMD` before the test runs.
-  # - loadgen.dsl or loadgen.yml: the configuration to run the loadgen tool.
-  #   If both exist, `loadgen.dsl` has higher priority.
+  # - loadgen.dsl: the configuration to run the loadgen tool.
   #
-  # The environments set in the top-level `env` section will be passed to the
-  # INFINI Gateway subprocess. Environments defined in a per-test `loadgen.yml`
-  # are also available to that test, with per-test values taking precedence.
+  # The environments set in `env` section will be passed to the INFINI Gateway and loadgen.
   - path: cases/gateway/echo/echo_with_context
 ```
 
@@ -564,30 +525,17 @@ Loadgen 通过环境变量来动态配置 INFINI Gateway，环境变量在 `env`
 | ------------- | ---------------- |
 | `LR_TEST_DIR` | 测试用例所在目录 |
 
-如果测试用例里包含 `gateway.yml`（即需要 `loadgen` 动态启动 INFINI Gateway），则必须设置以下环境变量：
+如果你需要 `loadgen` 根据配置动态启动 INFINI Gateway，需要设置以下环境变量：
 
-| 变量名           | 说明                            |
-| ---------------- | ------------------------------- |
-| `LR_GATEWAY_CMD` | INFINI Gateway 可执行文件的路径 |
-
-`LR_GATEWAY_HOST` 和 `LR_GATEWAY_API_HOST` 不再是 Loadgen 自身的配置，而是测试用例里常用的模板变量。在 `gateway.yml` 中，entry 和 api 的 binding 可以写成 `$[[env.LR_GATEWAY_HOST]]` 和 `$[[env.LR_GATEWAY_API_HOST]]`；在 `loadgen.yml` / `loadgen.dsl` 的请求 URL 里也可以引用它们。Loadgen 会解析 `gateway.yml` 自动探测所有需要监听的端口。
-
-环境变量的优先级（针对测试配置文件中的 `$[[env.ENV_KEY]]`）为：
-
-```text
-OS 环境变量 > 测试用例 loadgen.yml 的 env > 顶层 loadgen.yml 的 env
-```
+| 变量名                | 说明                                 |
+| --------------------- | ------------------------------------ |
+| `LR_GATEWAY_CMD`      | INFINI Gateway 可执行文件的路径      |
+| `LR_GATEWAY_HOST`     | INFINI Gateway 绑定的主机名:端口     |
+| `LR_GATEWAY_API_HOST` | INFINI Gateway API 绑定的主机名:端口 |
 
 ### 测试用例配置
 
-测试用例在 `tests` 里配置，每个路径（`path`）指向一个测试用例的目录，每个测试用例需要配置
-
-1. Gateway 配置文件: `gateway.yml`（可选，存在时会动态启动 INFINI Gateway）
-2. 测试文件: `loadgen.dsl` 或 `loadgen.yml`。如果 2 者均存在，`loadgen.dsl` 具有更高的优先级
-
-测试用例自己的 `loadgen.yml` 里也可以定义 `env:` 段，用于覆盖或补充顶层 `loadgen.yml` 的环境变量（优先级见上文）。
-
-配置文件可以使用 `env` 下配置的环境变量（`$[[env.ENV_KEY]]`）。
+测试用例在 `tests` 里配置，每个路径（`path`）指向一个测试用例的目录，每个测试用例需要配置一份 `gateway.yml`（可选）和 `loadgen.dsl`。配置文件可以使用 `env` 下配置的环境变量（`$[[env.ENV_KEY]]`）。
 
 `gateway.yml` 参考配置：
 
