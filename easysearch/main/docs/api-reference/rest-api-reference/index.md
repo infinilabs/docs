@@ -1447,22 +1447,13 @@ POST _ilm/change_policy/{index}
 
 ## ilm.delete_policy
 
-删除指定的 ILM 策略。
-
-```
-DELETE _ilm/policy/{policyID}
-```
-
-#### URL 参数
-
-| 参数 | 类型 | 说明 |
-| :--------- | :------- | :----------------------------------------------------------------------- |
-| policyID   | string   | 必需。要删除的策略 ID。                                                   |
-| refresh    | string   | 控制请求所做更改何时可被搜索到。有效值：`true`、`false`、`wait_for`。       |
+参见 ILM API（3.0.0）的[删除策略]({{< relref "/docs/features/data-retention/ilm-api.md#delete-policy" >}})。
 
 ## ilm.explain
 
 获取一个或多个索引的 ILM 策略执行状态和详情。
+
+以下接口已标记为 Deprecated。3.0.0 请优先使用 `GET /{index}/_ilm/explain`，参数和响应见[标准 Explain 接口说明]({{< relref "/docs/features/data-retention/ilm-api.md#explain" >}})。需要 `show_policy` 或原有分页功能时，可以继续使用旧接口。
 
 ```
 GET _ilm/explain
@@ -1485,49 +1476,17 @@ GET _ilm/explain/{index}
 
 ## ilm.get_policy
 
-获取一个或多个 ILM 策略的定义。
-
-```
-GET _ilm/policy
-GET _ilm/policy/{policyID}
-HEAD _ilm/policy/{policyID}
-```
-
-#### URL 参数
-
-| 参数 | 类型 | 说明 |
-| :------------- | :------- | :----------------------------------------------------------------------- |
-| policyID       | string   | 策略 ID。省略则列出所有策略。                                              |
-| size           | number   | 每页返回数量（列表模式）。                                                 |
-| from           | number   | 分页起始位置（列表模式）。                                                 |
-| sortField      | string   | 排序字段。                                                                 |
-| sortOrder      | string   | 排序方向。有效值：`asc`、`desc`。                                          |
-| queryString    | string   | 过滤查询字符串。                                                           |
+参见 ILM API（3.0.0）的[查询策略]({{< relref "/docs/features/data-retention/ilm-api.md#get-policy" >}})。
 
 ## ilm.put_policy
 
-创建或更新一个 ILM 策略。
-
-```
-PUT _ilm/policy/{policyID}
-```
-
-#### URL 参数
-
-| 参数 | 类型 | 说明 |
-| :------------- | :------- | :----------------------------------------------------------------------- |
-| policyID       | string   | 必需。策略 ID。                                                           |
-| if_seq_no      | number   | 仅在序列号匹配时执行操作，用于乐观并发控制。                                 |
-| if_primary_term| number   | 仅在主要任期匹配时执行操作，用于乐观并发控制。                               |
-| refresh        | string   | 控制请求所做更改何时可被搜索到。有效值：`true`、`false`、`wait_for`。       |
-
-#### HTTP 请求体
-
-ILM 策略定义，包含策略描述、状态列表、转换条件、操作配置等。
+参见 ILM API（3.0.0）的[创建和更新策略]({{< relref "/docs/features/data-retention/ilm-api.md#policy" >}})。
 
 ## ilm.remove_policy
 
 从一个或多个索引上移除 ILM 策略。
+
+以下接口已标记为 Deprecated。3.0.0 请优先使用 `POST /{index}/_ilm/remove`，它会同时清除索引的策略名设置，响应字段为 `has_failures` 和 `failed_indexes`。完整用法见[标准 Remove 接口说明]({{< relref "/docs/features/data-retention/ilm-api.md#remove-delete" >}})。
 
 ```
 POST _ilm/remove
@@ -1543,6 +1502,8 @@ POST _ilm/remove/{index}
 ## ilm.retry
 
 重试因错误而失败的 ILM 策略执行。
+
+以下接口已标记为 Deprecated。重试失败动作请使用 `POST /{index}/_ilm/retry`，参数和响应见[标准 Retry 接口说明]({{< relref "/docs/features/data-retention/ilm-api.md#retry" >}})。需要通过 `state` 指定重试状态时，可以继续使用旧接口。
 
 ```
 POST _ilm/retry

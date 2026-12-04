@@ -138,7 +138,7 @@ summary: "数据生命周期与保留策略 #  这篇从“业务数据要活多
 
 进一步的实现细节和 API 说明，可以参考：
 
-- [数据退役与保留：让老索引优雅下线](../operations/data-retention.md)
+- [数据生命周期管理]({{< relref "/docs/features/data-retention/lifecycle" >}})
 - [索引模板]({{< relref "/docs/operations/data-management/index-templates" >}})
 - [索引与分片设计（实践指南）](./index-design.md)
 
@@ -148,6 +148,6 @@ summary: "数据生命周期与保留策略 #  这篇从“业务数据要活多
 
 - [数据生命周期]({{< relref "/docs/features/data-retention/lifecycle" >}})
 - [索引模板]({{< relref "/docs/operations/data-management/index-templates" >}})
-- [ILM API]({{< relref "/docs/features/data-retention/ilm.md" >}})
+- [ILM API（3.0.0）](/docs/features/data-retention/ilm-api.md)
 - [备份与恢复]({{< relref "/docs/features/data-retention/backup-restore" >}})
 

@@ -3,8 +3,11 @@ title: "索引生命周期"
 date: 0001-01-01
 summary: "索引生命周期管理 #  索引生命周期管理（Index Lifecycle Management, ILM）为您提供了一种集成化、自动化的方式来高效管理时序数据。 通过配置 ILM 策略，您可以根据性能、可用性与数据保留需求，自动执行索引的滚动、归档和清理等操作。
  从 1.15.2 版本开始，index-management 已经成为 modules 的一部分，不需要单独安装插件。
- 典型应用场景 #   自动滚动生成新索引：当现有索引达到指定大小或文档数量时，自动创建新索引。 周期性轮换索引：按天、周或月创建新索引，并将历史索引归档。 强制数据保留策略：自动删除过期索引，确保合规与存储成本可控。 分层存储：将热数据分配到高性能节点，冷数据迁移到廉价存储节点。   策略管理 API #  创建策略 #  创建一个新的生命周期策略。
-请求 #  PUT _ilm/policy/{policyID}    参数 描述 类型 是否必需     policyID 策略 ID。 string 是    查询参数 #     参数 描述 类型 默认值     if_seq_no 仅当匹配此序列号时更新。 long —   if_primary_term 仅当匹配此主分片任期时更新。 long —    请求体 #  策略支持 ES 兼容的 phases 格式。系统内部会将其转换为 Easysearch 原生的 managed-index / states / actions 执行模型。"
+ 接口的请求、响应、权限和滚动升级期间的使用限制，见 ILM API（3.0.0）。
+典型应用场景 #   自动滚动生成新索引：当现有索引达到指定大小或文档数量时，自动创建新索引。 周期性轮换索引：按天、周或月创建新索引，并将历史索引归档。 强制数据保留策略：自动删除过期索引，确保合规与存储成本可控。 分层存储：将热数据分配到高性能节点，冷数据迁移到廉价存储节点。   策略管理 API #  创建或更新策略 #  策略接口的请求、响应、命名规则和版本参数见创建、更新和查询策略。本节介绍策略中的阶段和动作如何配置。
+请求体 #  策略使用 ES 兼容的 phases 格式，系统会将阶段和动作转换为内部任务执行。
+编写策略时需要遵守以下规则。
+ 通过 _ilm/policy 写入策略，请求体外层只能包含一个 policy 对象，对象后面不能再带其他内容。 policy 支持 phases，以及可选的 _meta、deprecated 和 error_notification。也可以用 states 代替 phases，但两者不能同时出现。default_state、user、policy_id 等内部存储字段不能提交到该接口。 每个阶段支持 min_age 和必填的 actions 对象，actions 可以为空。字段不能重复，同一动作或参数的两种名称也不能同时使用。例如，allocate 和 allocation 不能并存，rollover 中的 max_age 和 min_index_age 也不能并存。 _meta 必须是对象，可以包含嵌套对象、数组和 null。deprecated 必须是布尔值，用于标记策略已弃用，策略仍会继续执行。更新时省略这两个字段会移除原值。使用前须将所有节点升级到正式的 Easysearch 3."
 ---
 
 
@@ -14,6 +17,8 @@ summary: "索引生命周期管理 #  索引生命周期管理（Index Lifecycle
 通过配置 ILM 策略，您可以根据性能、可用性与数据保留需求，自动执行索引的滚动、归档和清理等操作。
 
 > 从 1.15.2 版本开始，index-management 已经成为 modules 的一部分，不需要单独安装插件。
+
+接口的请求、响应、权限和滚动升级期间的使用限制，见 [ILM API（3.0.0）](./ilm-api.md)。
 
 ## 典型应用场景
 
@@ -26,38 +31,23 @@ summary: "索引生命周期管理 #  索引生命周期管理（Index Lifecycle
 
 ## 策略管理 API
 
-### 创建策略 {#create-policy}
+### 创建或更新策略 {#create-policy}
 
-创建一个新的生命周期策略。
-
-#### 请求
-
-```
-PUT _ilm/policy/{policyID}
-```
-
-| 参数       | 描述     | 类型     | 是否必需 |
-| ---------- | -------- | -------- | -------- |
-| `policyID` | 策略 ID。 | `string` | 是       |
-
-#### 查询参数
-
-| 参数              | 描述                     | 类型     | 默认值 |
-| ----------------- | ------------------------ | -------- | ------ |
-| `if_seq_no`       | 仅当匹配此序列号时更新。   | `long`   | —      |
-| `if_primary_term` | 仅当匹配此主分片任期时更新。| `long`   | —      |
+策略接口的请求、响应、命名规则和版本参数见[创建、更新和查询策略](./ilm-api.md#policy)。本节介绍策略中的阶段和动作如何配置。
 
 #### 请求体
 
-策略支持 ES 兼容的 **phases 格式**。系统内部会将其转换为 Easysearch 原生的 managed-index / states / actions 执行模型。
+策略使用 ES 兼容的 **phases 格式**，系统会将阶段和动作转换为内部任务执行。
 
-当前策略 DSL 的边界如下：
+编写策略时需要遵守以下规则。
 
-- `_ilm/policy` 是 ES 兼容的策略写入入口。
-- 阶段按 `hot`、`warm`、`cold`、`delete` 排序，首个已定义阶段作为初始状态；其 `min_age` 不会形成执行前的等待条件。需要按年龄进入删除阶段时，应先定义一个较早的阶段，再通过 `delete.min_age` 控制迁移，参见[删除操作](#delete)。
-- 当前不支持在 action 中声明自定义 `retry` 配置，例如 `retry.count`、`retry.backoff`、`retry.delay`。
-- action 执行失败后的恢复语义由系统默认自动重试机制和手动 `POST /_ilm/retry/{index}` 共同提供。
-- `/_ilm/explain` 返回的 `state`、`action`、`step`、`retry_info`、`info` 等字段代表运行时 managed-index 状态，而不是策略 DSL 字段。
+- 通过 `_ilm/policy` 写入策略，请求体外层只能包含一个 `policy` 对象，对象后面不能再带其他内容。
+- `policy` 支持 `phases`，以及可选的 `_meta`、`deprecated` 和 `error_notification`。也可以用 `states` 代替 `phases`，但两者不能同时出现。`default_state`、`user`、`policy_id` 等内部存储字段不能提交到该接口。
+- 每个阶段支持 `min_age` 和必填的 `actions` 对象，`actions` 可以为空。字段不能重复，同一动作或参数的两种名称也不能同时使用。例如，`allocate` 和 `allocation` 不能并存，rollover 中的 `max_age` 和 `min_index_age` 也不能并存。
+- `_meta` 必须是对象，可以包含嵌套对象、数组和 `null`。`deprecated` 必须是布尔值，用于标记策略已弃用，策略仍会继续执行。更新时省略这两个字段会移除原值。使用前须将所有节点升级到正式的 Easysearch 3.0.0 或更新版本，早期未包含该功能的 3.0 开发包无法使用。
+- 支持 `hot`、`warm`、`cold`、`delete` 四个阶段，按此顺序执行。配置 `frozen` 或未知阶段时，请求返回 HTTP 400。每个阶段开始执行动作前都会检查 `min_age`，包括策略的首个阶段。省略 `min_age` 或设置为 `0ms` 时，无需等待年龄条件。可以只配置一个带 `min_age` 的 `delete` 阶段，见[删除操作](#delete)。
+- 动作不支持自定义 `retry.count`、`retry.backoff`、`retry.delay`。部分失败会由系统自动重试，也可以通过手动重试接口恢复。
+- `/_ilm/explain` 返回的 `state`、`action`、`step`、`retry_info`、`info` 等字段用于查看执行状态，不能写入策略配置。
 
 ```json
 PUT _ilm/policy/my_lifecycle
@@ -113,13 +103,22 @@ PUT _ilm/policy/my_lifecycle
 > - `forcemerge` → `force_merge`
 > - `readonly` → `read_only`
 
-#### 响应示例
+普通策略中的标准动作按下表顺序执行。调整 JSON 中的字段顺序不会改变执行顺序。系统只执行已配置的动作，也允许阶段使用空的 `actions`。
 
-```json
-{
-  "acknowledged": true
-}
-```
+| 阶段 | 允许的标准动作及执行顺序 |
+| --- | --- |
+| `hot` | `set_priority` → `rollover` → `readonly` → `shrink` → `forcemerge` |
+| `warm` | `set_priority` → `readonly` → `allocate` → `shrink` → `forcemerge` |
+| `cold` | `set_priority` → `readonly` → `allocate` |
+| `delete` | `wait_for_snapshot` → `delete` |
+
+在 `hot` 阶段使用标准动作 `readonly`、`shrink` 或 `forcemerge` 时，必须同时配置 `rollover`。标准动作必须放在表中允许的阶段，参数要求见本页对应动作的说明。
+
+使用 Easysearch 内部动作名的旧策略仍可使用原来的组合。例如，`read_only` 可以单独放在 `hot` 阶段。普通策略混用标准动作、内部动作名和扩展动作时，适用于该阶段的标准动作及其内部名称按上表的相对顺序执行，扩展动作保留原有位置。
+
+含 `snapshot.searchable: true` 的策略按配置中的书写顺序执行，后续动作还需遵守[可搜索快照的限制](#automatic-searchable-snapshot)。
+
+升级后，已保存策略的动作顺序会保留。使用同名 PUT 更新时，如果阶段配置没有改变，仍沿用原来的执行顺序和阶段转换条件。新建策略或修改阶段、动作、年龄时，才采用上述规则。如果修改了当前阶段的动作结构，正在执行的索引会继续按原配置完成当前阶段，后续阶段再使用新配置。
 
 ---
 
@@ -161,236 +160,19 @@ PUT /log-test-000001
 
 ### 获取策略 {#get-policy}
 
-通过 `policyID` 获取策略详情。
-
-#### 请求
-
-```
-GET _ilm/policy/{policyID}
-```
-
-#### 响应示例
-
-```json
-{
-  "_id": "my_lifecycle",
-  "_version": 3,
-  "_seq_no": 27,
-  "_primary_term": 2,
-  "policy": {
-    "policy_id": "my_lifecycle",
-    "description": "",
-    "last_updated_time": 1682049301487,
-    "schema_version": 17,
-    "default_state": "hot",
-    "states": [
-      {
-        "name": "hot",
-        "actions": [
-          {
-            "rollover": {
-              "min_size": "50gb",
-              "min_doc_count": 100000000,
-              "min_index_age": "7d"
-            }
-          },
-          {
-            "index_priority": {
-              "priority": 100
-            }
-          }
-        ],
-        "transitions": [
-          {
-            "state_name": "warm",
-            "conditions": {
-              "min_index_age": "30d"
-            }
-          }
-        ]
-      },
-      {
-        "name": "warm",
-        "actions": [
-          {
-            "force_merge": {
-              "max_num_segments": 1
-            }
-          },
-          {
-            "allocation": {
-              "require": { "box_type": "warm" },
-              "include": {},
-              "exclude": {},
-              "wait_for": false
-            }
-          },
-          {
-            "index_priority": {
-              "priority": 50
-            }
-          }
-        ],
-        "transitions": [
-          {
-            "state_name": "delete",
-            "conditions": {
-              "min_index_age": "90d"
-            }
-          }
-        ]
-      },
-      {
-        "name": "delete",
-        "actions": [
-          {
-            "wait_for_snapshot": {
-              "policy": "daily-backup"
-            }
-          },
-          {
-            "delete": {}
-          }
-        ],
-        "transitions": []
-      }
-    ],
-    "ism_template": [
-      {
-        "index_patterns": [],
-        "priority": 100,
-        "last_updated_time": 1682049301487
-      }
-    ]
-  }
-}
-```
-
-> **说明**：
-> - 创建策略时使用的是 ES 兼容的 `phases` 格式。
-> - 获取策略时返回的是 Easysearch 内部 `states` 视图，不保证与原始 `phases` DSL 一一对应。
-> - 返回结构中的 action 字段用于展示内部策略表示。不同版本实现可能包含默认 `retry` 等内部字段，但这些字段不表示 `_ilm/policy` 支持用户自定义 action 级重试配置。
-
----
+单个策略、多个策略的查询方式，以及旧响应格式的用法，见[查询策略](./ilm-api.md#get-policy)。
 
 ### 获取所有策略 {#list-policies}
 
-不指定 `policyID` 即可列出所有策略。
-
-#### 请求
-
-```
-GET _ilm/policy
-```
-
-#### 查询参数
-
-| 参数          | 描述           | 类型     | 默认值                       |
-| ------------- | -------------- | -------- | ---------------------------- |
-| `size`        | 每页返回数量。   | `int`    | `20`                         |
-| `from`        | 分页起始偏移量。 | `int`    | `0`                          |
-| `sortField`   | 排序字段。      | `string` | `policy.policy_id.keyword`   |
-| `sortOrder`   | 排序方向。      | `string` | `asc`                        |
-| `queryString` | 搜索过滤条件。  | `string` | `*`                          |
-
-#### 响应示例
-
-```json
-{
-  "policies": [
-    {
-      "_id": "my_lifecycle",
-      "_seq_no": 27,
-      "_primary_term": 2,
-      "policy": { "..." : "..." }
-    }
-  ],
-  "total_policies": 1
-}
-```
-
----
+完整列表及旧分页参数见[列出策略](./ilm-api.md#list-policies)。
 
 ### 更新策略 {#update-policy}
 
-更新已有策略。必须在请求中指定 `if_seq_no` 和 `if_primary_term` 进行乐观并发控制。
-
-先通过 `GET /_ilm/policy/{policyID}` 获取最新的 `_seq_no` 和 `_primary_term`。PUT 成功表示新策略已保存；受管索引在下一次有效调度时尝试应用安全的变更，无需为更新同一策略再次调用 `change_policy`。这不表示所有索引已经执行完新策略。
-
-无法安全替换当前执行步骤的变更会保留当前阶段已保存的定义，例如改动正在执行的快照操作，或改变动作顺序。已开始的可搜索快照迁移不会因 PUT 改写其仓库、快照名或目标索引身份。可通过 `/_ilm/explain/{index}` 的 `phase_execution`、`step` 和 `info` 查看实际使用的阶段定义及刷新状态；更换策略 ID 使用[变更索引策略](#change-policy)。
-
-#### 请求
-
-```
-PUT _ilm/policy/{policyID}?if_seq_no=27&if_primary_term=2
-```
-
-请求体格式与创建策略相同。
-
-#### 请求示例
-
-```json
-PUT _ilm/policy/my_lifecycle?if_seq_no=27&if_primary_term=2
-{
-  "policy": {
-    "phases": {
-      "hot": {
-        "min_age": "0ms",
-        "actions": {
-          "rollover": {
-            "max_age": "14d",
-            "max_size": "100gb"
-          }
-        }
-      },
-      "delete": {
-        "min_age": "180d",
-        "actions": {
-          "delete": {}
-        }
-      }
-    }
-  }
-}
-```
-
----
+更新参数和响应，以及更新对正在执行的索引有何影响，见[策略名称与更新参数](./ilm-api.md#put-policy)。需要更换策略 ID 时，使用[变更索引策略](#change-policy)。
 
 ### 删除策略 {#delete-policy}
 
-通过 `policyID` 删除策略。
-
-#### 请求
-
-```
-DELETE _ilm/policy/{policyID}
-```
-
-#### 请求示例
-
-```
-DELETE _ilm/policy/my_lifecycle
-```
-
-#### 响应示例
-
-```json
-{
-  "_index": ".easysearch-ilm-config",
-  "_type": "_doc",
-  "_id": "my_lifecycle",
-  "_version": 2,
-  "result": "deleted",
-  "forced_refresh": true,
-  "_shards": {
-    "total": 2,
-    "successful": 1,
-    "failed": 0
-  },
-  "_seq_no": 10,
-  "_primary_term": 1
-}
-```
+删除请求的用法，以及策略仍被索引或任务引用时的处理方式，见[删除策略](./ilm-api.md#delete-policy)。
 
 ---
 
@@ -432,29 +214,9 @@ POST /_ilm/add/{index}
 
 ### 移除索引策略 {#remove-policy}
 
-从指定索引上移除生命周期策略。
+从指定索引上移除生命周期策略。3.0.0 的标准请求、索引选项和响应见[解绑索引和删除策略](./ilm-api.md#remove-delete)。
 
-#### 请求
-
-```
-POST /_ilm/remove/{index}
-```
-
-#### 请求示例
-
-```
-POST /_ilm/remove/log-test-000001
-```
-
-#### 响应示例
-
-```json
-{
-  "updated_indices": 1,
-  "failures": false,
-  "failed_indices": []
-}
-```
+旧接口 `POST /_ilm/remove/{index}` 已标记为 Deprecated，仍可使用，响应包含 `updated_indices`、`failures` 和 `failed_indices`。脚本改用 `POST /{index}/_ilm/remove` 后，需要按 `has_failures` 和 `failed_indexes` 读取结果。标准接口还会清除索引的 `index.lifecycle.name` 设置。
 
 ---
 
@@ -503,6 +265,12 @@ POST /_ilm/change_policy/{index}
 ### 查看索引策略状态 {#explain}
 
 获取索引的当前生命周期管理状态。支持使用索引模式匹配多个索引。
+
+3.0.0 的标准请求、过滤选项和响应见[查询索引进度](./ilm-api.md#explain)。
+
+#### 扩展 Explain 接口（Deprecated）
+
+查询索引进度请优先使用 `GET /{index}/_ilm/explain`，结果放在 `indices` 对象中。依赖 `show_policy`、原有分页或内部执行详情的脚本可以继续使用下面的旧入口。
 
 #### 请求
 
@@ -595,19 +363,23 @@ GET /_ilm/explain/log-test*
 
 该接口面向运行时 managed-index 状态，而不是策略定义本身。通常可结合 `/_ilm/explain/{index}` 中的 `state`、`action`、`step`、`retry_info` 和 `info` 字段来判断失败位置。
 
-当前重试语义如下：
+动作失败后的处理方式如下。
 
 - 系统会对部分失败场景执行默认自动重试。
-- 当索引已经停留在失败状态，或需要在修复外部依赖后重新推进时，可调用 `POST /_ilm/retry/{index}` 手动重试。
+- 当索引已经停留在失败状态，或需要在修复外部依赖后重新推进时，可以手动重试。
 - 该接口不表示 `_ilm/policy` 支持为某个 action 自定义 `retry.count`、`retry.backoff` 或 `retry.delay`。
 
-#### 请求
+3.0.0 的标准请求、批量选项和响应见[重试失败动作](./ilm-api.md#retry)。
+
+#### 旧入口（Deprecated）
+
+重试失败动作请使用 `POST /{index}/_ilm/retry`，并检查响应中的 `acknowledged` 和 `failed_indexes`。需要通过请求体的 `state` 指定重试状态时，可以继续使用下面的旧接口。
 
 ```
 POST /_ilm/retry/{index}
 ```
 
-#### 请求体（可选）
+#### 旧入口请求体（可选）
 
 ```json
 {
@@ -617,7 +389,7 @@ POST /_ilm/retry/{index}
 
 指定 `state` 可以让索引从特定状态重新开始执行。
 
-#### 响应示例
+#### 旧入口响应示例
 
 ```json
 {
@@ -633,11 +405,50 @@ POST /_ilm/retry/{index}
 
 在 Easysearch 内部 `states` 视图中，每个状态可以定义转换条件。当条件满足时，索引自动进入下一个状态。对于 `_ilm/policy` 的 `phases` 写法，这些条件通常由后续 phase 的 `min_age` 推导而来。
 
-当前实现将后续阶段的 `min_age` 转换为前一状态上的迁移条件，不会保留为该阶段动作自身的等待条件。因此，只定义 `delete` 阶段时，即使设置 `min_age`，索引也会直接进入删除阶段。若要等待索引满足年龄条件后再删除，可先定义 `hot` 阶段并设置 `actions: {}`，再定义带 `min_age` 的 `delete` 阶段，如下方删除示例所示。
+普通 `phases` 策略通过 `min_age` 控制进入阶段前的等待时间。年龄的起算时间按以下顺序确定。
+
+1. 设置了 `index.lifecycle.origination_date` 时，使用该时间。
+2. 未设置该参数，且索引已完成 rollover 时，使用对应 rollover 操作记录的时间。
+3. 索引尚未 rollover 时，使用索引创建时间。
+
+例如，一个已创建 30 天的索引刚完成 rollover，要进入 `min_age: "7d"` 的后续阶段，仍需从这次 rollover 起再等 7 天。
+
+设置 `rollover_skip` 跳过动作时，如果尚未发生 rollover，仍从创建时间计龄。如果 rollover 已完成，只是 ILM 还未保存结果，系统会使用该次 rollover 已记录的实际时间，手动重试也遵守这一规则。保存后的 rollover 时间会保留，重复调度、PUT 策略或修改 rollover 别名设置都不会将它重置。
+
+后续阶段通常在前一阶段结束时等待年龄条件满足。进入某个阶段后，在开始执行动作前还会再次检查年龄，包括策略的首个阶段。等待期间不会创建动作，也不会消耗重试次数。
+
+旧 Explain 的 `state` 可能已经显示 `delete`，但索引仍在等待年龄条件。如果此时没有 `action` 和 `step`，且 `info.required_age` 提示所需年龄，说明删除动作尚未开始。
+
+rollover 动作自身的 `max_age` 始终从索引创建时间计算。[可搜索快照阶段](#automatic-searchable-snapshot)也使用源索引创建时间计算年龄。
+
+`index.lifecycle.origination_date` 使用 UTC epoch 毫秒时间戳，允许为 `0`，默认值 `-1` 表示未指定。该设置支持动态更新或移除。
+
+也可以设置 `index.lifecycle.parse_origination_date: true`，让系统在首次初始化生命周期时，从 `前缀-yyyy.MM.dd` 或 `前缀-yyyy.MM.dd-数字序号` 格式的索引名中提取日期，并将当天 UTC 零点写入 `origination_date`。例如，下面的设置会使用索引名中的 `2024.02.29`。
+
+```json
+PUT /events-2024.02.29-000001/_settings
+{
+  "index.lifecycle.parse_origination_date": true
+}
+```
+
+如果已经设置了 `origination_date`，系统优先使用该时间，索引名无需满足上述格式。日期只在首次初始化时解析。索引名或日期不合法时，初始化会等待并提示原因，修正设置后即可继续。
+
+各阶段的非零 `min_age` 必须按 `hot` → `warm` → `cold` → `delete` 依次增大或保持相等。省略或设置为 `0ms` 的阶段不参与比较。例如，`hot: 10d`、`warm: 0ms`、`cold: 5d` 会被拒绝，因为 cold 的 5 天小于 hot 的 10 天。包含 rollover 的策略也遵守此规则。
+
+通过 PUT 更新年龄后，尚未开始动作的阶段会在能安全应用新配置时使用新年龄。普通阶段的动作已经开始时，会继续执行。可搜索快照阶段每次执行前都会检查年龄，因此提高 `min_age` 后可能重新等待。
+
+#### 旧策略升级注意事项
+
+上述年龄检查要求集群所有节点都使用正式的 Easysearch 3.0.0 或更新版本，早期未包含计龄修复的 3.0 开发包无法提供完整检查。
+
+旧版本保存普通策略时，可能没有保存首阶段的年龄配置。遇到这种情况，需要用原始 `phases` 重新 PUT 策略。尚未开始动作的索引会在后续调度中尝试应用年龄条件，已经开始的普通动作会继续执行。已删除的数据需要通过备份恢复。未配置年龄的原生 `states` 策略沿用原来的阶段转换条件。
+
+如果旧记录只有 `rolled_over: true`，却缺少可靠的 rollover 时间，系统会尝试从对应 rollover 操作的记录中补齐。无法确认时间时，尚未开始、且配置了非零年龄的普通阶段会继续等待，已经开始的普通动作会继续执行。
 
 | 条件                | 描述                       | 类型     | 示例        |
 | ------------------- | -------------------------- | -------- | ----------- |
-| `min_index_age`     | 索引的最小年龄。             | `string` | `"30d"`     |
+| `min_index_age`     | 原生自定义状态中的最小索引年龄，从索引创建时间计算。 | `string` | `"30d"`     |
 | `min_doc_count`     | 索引的最小文档数量（须 >0）。 | `long`   | `1000000`   |
 | `min_size`          | 索引的最小大小（须 >0）。    | `string` | `"50gb"`    |
 | `min_rollover_age`  | 自上次 rollover 以来的最小时间。| `string` | `"7d"`    |
@@ -680,8 +491,16 @@ POST /_ilm/retry/{index}
 | `min_doc_count` / `max_docs` | 当索引文档数达到此值时触发滚动（不含副本和未刷新文档）。| `long` | 否   |
 | `min_index_age` / `max_age`  | 当索引年龄达到此值时触发滚动。                    | `string` | 否       |
 | `min_primary_shard_size` / `max_primary_shard_size` | 当最大主分片大小达到此值时触发滚动。| `string` | 否 |
+| `max_primary_shard_docs` | 任意主分片的文档数达到此值时满足触发条件。| `long` | 否 |
+| `min_docs` | 主分片文档总数至少达到此值才允许滚动。| `long` | 否 |
+| `min_age` | 从索引创建开始计时，到达此值才允许滚动。| `string` | 否 |
+| `min_primary_shard_docs` | 最大主分片的文档数至少达到此值才允许滚动。| `long` | 否 |
 
 > 每对参数中，左侧是内部名称，右侧是 ES 兼容别名。两种写法均可使用。
+
+至少一个触发条件满足，且所有已配置的最低门槛都满足时，ILM 才会执行 rollover。配置最低门槛时，还必须配置至少一个触发条件。例如，`max_primary_shard_docs: 1000` 和 `min_docs: 2000` 表示至少一个主分片有 1000 条文档，且所有主分片合计至少有 2000 条文档，才允许滚动。
+
+旧参数 `min_size`、`min_primary_shard_size` 仍作为触发条件使用。使用新增的四个条件前，需要将所有节点升级到支持这些条件的 Easysearch 3.0.0 或更新版本。
 
 ```json
 PUT _ilm/policy/my_policy
@@ -710,7 +529,9 @@ PUT _ilm/policy/my_policy
 
 | 参数       | 描述                       | 类型  | 是否必需 | 验证        |
 | ---------- | -------------------------- | ----- | -------- | ----------- |
-| `priority` | 索引优先级，值越大越优先。   | `int` | 是       | 必须 ≥ 0    |
+| `priority` | 索引优先级，值越大越优先。显式传入 `null` 清除 `index.priority`，恢复默认优先级。 | `int` 或 `null` | 是 | 整数须 ≥ 0 |
+
+清除优先级要求所有节点使用支持该参数的 Easysearch 3.0 或更新版本。
 
 ```json
 PUT _ilm/policy/my_policy
@@ -847,9 +668,10 @@ PUT _ilm/policy/my_policy
 | `require`  | 索引**必须**分配到具有所有指定属性的节点。    | `object` | 条件必需 ¹ | `{}`    |
 | `include`  | 索引可以分配到具有**任一**指定属性的节点。    | `object` | 条件必需 ¹ | `{}`    |
 | `exclude`  | 索引**不会**分配到具有**任一**指定属性的节点。 | `object` | 条件必需 ¹ | `{}`    |
-| `wait_for` | 是否等待分配完成后再进入下一步操作。           | `boolean`| 否         | `false` |
+| `number_of_replicas` | 每个主分片的副本数，必须 ≥ 0。 | `int` | 条件必需 ¹ | 保留当前值 |
+| `wait_for` | 历史参数。动作在索引设置更新收到确认后完成。 | `boolean`| 否 | `false` |
 
-> ¹ `require`、`include`、`exclude` 中至少有一个必须非空。
+> ¹ 至少指定一个非空过滤条件或 `number_of_replicas`。两者同时配置时，系统会在同一次更新中写入过滤条件和副本数。使用该副本参数前，须将所有节点升级到支持它的 Easysearch 3.0.0 或更新版本。
 
 ```json
 PUT _ilm/policy/my_policy
@@ -871,7 +693,7 @@ PUT _ilm/policy/my_policy
             "include": {
               "box_type": "cold,frozen"
             },
-            "wait_for": true
+            "number_of_replicas": 1
           }
         }
       }
@@ -946,16 +768,13 @@ PUT _ilm/policy/my_policy
 
 **基本用法**：
 
-先进入无动作的 `hot` 阶段，满足 `30d` 的迁移条件后再进入 `delete` 阶段。
+仅定义 `delete` 阶段，等待索引自创建起满 `30d` 后开始删除。
 
 ```json
 PUT _ilm/policy/my_policy
 {
   "policy": {
     "phases": {
-      "hot": {
-        "actions": {}
-      },
       "delete": {
         "min_age": "30d",
         "actions": {
@@ -974,9 +793,6 @@ PUT _ilm/policy/conditional_delete_policy
 {
   "policy": {
     "phases": {
-      "hot": {
-        "actions": {}
-      },
       "delete": {
         "min_age": "30d",
         "actions": {
@@ -999,14 +815,15 @@ PUT _ilm/policy/conditional_delete_policy
 
 将索引创建为快照备份，或在备份后自动挂载为[可搜索快照]({{< relref "/docs/features/data-retention/searchable-snapshot" >}})。
 
-- 省略 `searchable` 或设置为 `false`：执行快照 → 等待完成，保持普通备份行为。
-- 设置 `searchable: true`：检查归档条件 → 阻止源索引写入并固定数据 → 创建完整快照 → 挂载冷索引 → 校验 → 原子切换别名 → 完成归档。后续配置了 `delete` 才会删除本地源索引。
+省略 `searchable` 或设为 `false` 时，系统创建快照并等待完成。
+
+设置 `searchable: true` 后，系统依次检查归档条件、禁止源索引写入、创建完整快照、挂载冷索引、校验数据，最后将读别名从源索引切换到冷索引。需要在归档后删除本地源索引时，还需配置后续的 `delete` 动作。
 
 | 参数         | 描述                               | 类型     | 是否必需 |
 | ------------ | ---------------------------------- | -------- | -------- |
 | `repository` | 已注册的快照仓库名称。               | `string` | 是       |
 | `snapshot`   | 快照名称。支持 Mustache 模板变量。    | `string` | 是       |
-| `searchable` | 是否继续自动挂载并接管查询别名，默认 `false`。 | `boolean` | 否 |
+| `searchable` | 是否将快照自动挂载为冷索引并切换读别名，默认 `false`。 | `boolean` | 否 |
 
 普通备份示例：
 
@@ -1030,17 +847,25 @@ PUT _ilm/policy/my_policy
 
 #### 自动归档的前提 {#searchable-snapshot-prerequisites}
 
-自动挂载功能要求 Easysearch 3.0 及以上，且集群所有节点均支持该功能。含 2.x 节点的集群不能启用。需要预先注册原快照搜索支持且可写的仓库，包括文件系统仓库 `fs` 和对象存储仓库 `s3`（包括兼容 S3 的 MinIO），并配置至少一个具备 `search` 角色的节点；仓库和凭据配置见[可搜索快照前置条件]({{< relref "/docs/features/data-retention/searchable-snapshot#前置条件" >}})。
+启用自动挂载前，需要满足以下条件。
 
-自动归档需要创建新快照，因此不能使用只读仓库。使用 `fs` 时，相关 master、data 和 search 节点须配置 `path.repo` 并访问同一共享目录；仓库目录应独立于源索引数据目录。删除源索引不会删除仓库中的快照，文件系统仓库及搜索缓存仍占用磁盘。
+- 集群所有节点都已升级到支持此功能的 Easysearch 3.0.0 或更新版本。
+- 已注册支持快照搜索的可写仓库，可以使用文件系统仓库 `fs` 或对象存储仓库 `s3`，包括兼容 S3 的 MinIO。
+- 至少有一个具备 `search` 角色的节点。
 
-源索引须为已打开的普通本地索引，至少有一个读别名，且不再是任何别名的有效写索引。系统索引、隐藏索引、data stream backing index、已挂载的快照索引、CCR follower 和仍被 Rollup 作业引用的源索引不支持自动归档。使用 CCR 的环境还需确认没有远端 follower 依赖待归档的源索引。
+仓库和凭据的配置见[可搜索快照前置条件]({{< relref "/docs/features/data-retention/searchable-snapshot#前置条件" >}})。
 
-每个策略只允许一个 `searchable: true` 的 snapshot。修改源数据的动作应在它之前完成；它之后仅允许一个 `delete` 或结束策略，不能再执行 rollover、shrink、另一次 snapshot 等动作。
+自动归档需要创建新快照，因此仓库必须可写。使用 `fs` 时，相关 master、data 和 search 节点需要配置 `path.repo`，并能访问同一共享目录。仓库目录应独立于源索引数据目录。删除源索引后，仓库中的快照和搜索缓存仍会占用磁盘空间。
+
+待归档的源索引必须是已打开的普通本地索引，至少有一个读别名，并且已不再是任何别名的写入索引。
+
+系统索引、隐藏索引、数据流后备索引、已挂载的快照索引、CCR 跟随索引，以及仍被 Rollup 作业引用的源索引无法自动归档。使用 CCR 时，还需确认远端没有跟随索引依赖待归档的源索引。
+
+每个策略只允许配置一个 `searchable: true` 的 snapshot 动作。修改源数据的动作需要安排在它之前。该动作之后只能再配置一个 `delete`，也可以直接结束策略。
 
 #### 配置自动挂载和删源 {#automatic-searchable-snapshot}
 
-以下示例使用已注册的 `my-repo` 仓库：索引先 rollover，创建满 7 天后进入 cold，归档校验和别名切换成功后删除本地源索引。`7d` 可按需要调整。
+以下示例使用已注册的 `my-repo` 仓库。索引先执行 rollover，创建满 7 天后进入 cold 阶段。归档校验和别名切换成功后，系统删除本地源索引。`7d` 可以按需要调整。
 
 ```json
 PUT /_ilm/policy/logs-to-s3
@@ -1071,9 +896,11 @@ PUT /_ilm/policy/logs-to-s3
 }
 ```
 
-`min_age` 按**源索引创建时间**计算，不按 rollover 时间或文档时间计算。整索引到龄后，还需等待调度及各归档步骤完成，不保证恰好在第 7 天切换。较晚写入同一索引的文档可能不足 7 天；需要按文档时间保证热数据保留期时，应结合时间桶、迟到数据路由和写入范围设计策略。
+这里的 `min_age` 从**源索引创建时间**开始计算。满 7 天后，还需等待调度和归档步骤完成，读别名才会切换。由于索引中的文档可能是在不同时间写入的，归档时较晚写入的文档可能还不足 7 天。如果业务要求每条文档都保留足够的热存储时间，需要按文档时间划分索引，并安排迟到数据的写入位置。
 
-索引模板绑定策略，并为每一代热索引添加只读查询别名：
+即使策略只配置了 `cold` 阶段，也会先等待 `min_age` 条件满足，再开始动作。等待年龄时，源索引的写入设置会保留，也不会创建快照。可搜索快照阶段每次执行前都会检查年龄，通过 PUT 提高 `min_age` 后可能继续等待。
+
+在索引模板中绑定策略，并为每一代热索引添加读别名。
 
 ```json
 PUT /_index_template/logs-hot
@@ -1093,7 +920,7 @@ PUT /_index_template/logs-hot
 }
 ```
 
-创建第一代写索引。`logs-write` 的写索引标志只在这里指定，由 rollover 维护后续写入目标：
+创建第一代写索引，并将其设置为 `logs-write` 的写入目标。后续由 rollover 更新写入目标。
 
 ```json
 PUT /logs-hot-000001
@@ -1104,7 +931,9 @@ PUT /logs-hot-000001
 }
 ```
 
-通过 `logs-write` 写入，通过 `logs-read` 查询。rollover 后，写别名指向新一代热索引，旧索引才满足归档的写别名前提。归档成功时，旧索引的读别名成员原子替换为冷索引，其他热索引成员保留；业务继续查询同一个 `logs-read`，不会同时通过该别名读到源和冷目标的重复数据。
+通过 `logs-write` 写入，通过 `logs-read` 查询。rollover 后，新数据写入新一代热索引，旧索引才具备归档条件。
+
+归档成功时，系统会在同一次别名更新中，将 `logs-read` 中的旧索引替换为冷索引，保留其他热索引。业务继续通过 `logs-read` 查询，既能读到热数据，也能读到归档数据，还能避免同时查询源索引和冷索引造成重复结果。
 
 ```json
 POST /logs-read/_search?allow_partial_search_results=false
@@ -1114,31 +943,35 @@ POST /logs-read/_search?allow_partial_search_results=false
 }
 ```
 
-`allow_partial_search_results=false` 用于要求完整结果，冷分片不可用时请求会明确失败，避免把仅含热数据的部分结果当成完整结果。
+设置 `allow_partial_search_results=false` 后，冷分片不可用时查询会返回错误，方便调用方识别结果不完整的情况。
 
 #### 源索引和冷索引的保留方式
 
-- 保留本地源：从上例移除 `delete`。完成后，源索引保留只读，退出原读别名；通过读别名查询的是冷目标和其他热索引。
-- 清理本地源：保留 `delete: {}`。只有快照完整、冷目标校验成功、别名已切换且删除检查通过，才会删除源索引。已有 `timestamp_field`、`min_data_age` 等[删除条件](#delete)仍会继续限制实际清理时间。
-- 新冷目标默认 `index.number_of_replicas=0`、`index.auto_expand_replicas=false`，至少一个可承载冷分片的 `search` 节点即可；热索引的副本设置不变。已登记冷目标的重入不会覆盖用户后来调整的副本数。
-- `delete` 清理的是本地源索引，不是冷目标或远端快照。该策略不定义冷数据的最终过期删除；已挂载目标仍引用的快照必须保留，删除此类快照会被拒绝。对象存储生命周期规则也不能绕过这一要求。
+- 如需保留本地源索引，从上例中移除 `delete`。归档完成后，源索引保持只读，并从原读别名中移除。通过读别名查询会读到冷索引和其他热索引。
+- 如需删除本地源索引，保留 `delete: {}`。系统会在快照完整、冷索引校验成功、别名已切换且删除检查通过后，才删除源索引。`timestamp_field`、`min_data_age` 等[删除条件](#delete)也会影响实际删除时间。
+- 新建冷索引默认设置 `index.number_of_replicas=0`、`index.auto_expand_replicas=false`，至少需要一个能承载冷分片的 `search` 节点。热索引保留原副本设置。用户后来调整了冷索引的副本数时，重复执行挂载会保留该设置。
+- 冷索引和仓库快照会继续保留，其最终删除时间需要另行管理。只要快照仍被挂载的冷索引引用，系统就会拒绝删除该快照。配置对象存储生命周期规则时，也需要保留被引用的快照文件。
 
-冷目标由系统命名为 `cold-<源索引名>-<源UUID摘要>`，快照名会在模板展开结果后附加迁移标识。使用 explain 或仓库查询获取实际名称，不手工预建同名目标。冷目标关闭自动托管，不会再次套用源策略执行同一轮归档。删除源后，已有搜索上下文可能延迟源文件释放；`search` 节点仍需要本地元数据和缓存空间。
+系统会将冷索引命名为 `cold-<源索引名>-<源UUID摘要>`，并在快照名称模板展开后附加本次迁移的标识。可以通过 Explain 或快照仓库查询实际名称。请让系统创建冷索引，手工预建同名索引会影响归档。
+
+冷索引会关闭自动生命周期管理，避免再次执行源策略。源索引删除后，如果仍有查询正在使用它，相关文件可能稍后才释放。`search` 节点也需要本地磁盘保存元数据和查询缓存。
 
 #### 权限要求 {#searchable-snapshot-permissions}
 
-生产环境使用正常业务账号及[角色权限]({{< relref "/docs/operations/security/access-control/users-roles" >}})配置归档，无需证书管理员身份执行策略。S3 仓库凭据属于节点的 S3 客户端配置，与策略执行用户的权限分别管理。
+可以使用具备相应[角色权限]({{< relref "/docs/operations/security/access-control/users-roles" >}})的业务账号执行归档。S3 仓库的访问凭据需要在节点的 S3 客户端中配置，策略执行用户还需要下表中的权限。
 
 | 范围 | 需要的权限 |
 | --- | --- |
-| 策略管理 | 创建/更新策略、绑定索引、查看 explain，以及需要时的 retry/remove/change_policy |
-| 快照操作 | 查询仓库、创建和查询快照、restore；可结合现有 `manage_snapshots` 权限组配置 |
-| 源索引 | 统计、完整读取、写入保护、refresh/flush、别名管理；配置删源时还需删除权限 |
-| 冷目标及别名 | 冷目标名称范围的创建、写入和完整读取权限，以及切换涉及的别名和其他成员索引的相应权限 |
+| 策略管理 | 创建或更新策略、绑定索引、查看 Explain，以及按需使用 retry、remove、change_policy 的权限 |
+| 快照操作 | 查询仓库、创建和查询快照、restore，可通过 `manage_snapshots` 权限组配置 |
+| 源索引 | 统计、完整读取、设置写入保护、refresh、flush、别名管理，配置删源时还需删除权限 |
+| 冷索引及别名 | 创建、写入和完整读取冷索引，以及切换涉及的别名和其他成员索引的相应权限 |
 
-例如源索引为 `logs-hot-*` 时，授权范围还需覆盖 `cold-logs-hot-*`、`logs-read`、`logs-write` 和别名涉及的索引，不能只授权热源。归档执行身份对源和目标的读取不能受适用的 DLS、FLS 或字段掩码限制，否则不能证明完整数据一致性，迁移会拒绝执行。查询用户可按业务需要另行配置读取权限。
+例如，源索引为 `logs-hot-*` 时，还需要授权访问 `cold-logs-hot-*`、`logs-read`、`logs-write` 和别名涉及的索引。
 
-执行阶段会重新核验策略角色的当前权限，撤权可能使后续步骤失败；这不表示每次调度都会重新认证外部身份源或刷新其组成员。启用审计时沿用现有审计配置和读取权限，普通归档角色不会因此获得 `audit_log` 或其 backing index 的读取权。
+执行归档的用户必须能完整读取源索引和冷索引。如果对这两个索引的读取受到文档级安全（DLS）、字段级安全（FLS）或字段掩码限制，系统无法完成数据一致性校验，会拒绝迁移。业务查询用户可以单独配置读取权限。
+
+归档过程中，系统会重新检查策略角色的当前权限，撤回权限可能导致后续步骤失败。外部身份认证和用户组成员更新仍按原有机制处理。读取 `audit_log` 及其后备索引需要另行授权。
 
 #### 查看进度和恢复失败 {#searchable-snapshot-recovery}
 
@@ -1146,22 +979,24 @@ POST /logs-read/_search?allow_partial_search_results=false
 GET /_ilm/explain/logs-hot-000001
 ```
 
-结合 `step.step_status`、`info`、`migration` 和 `phase_execution` 判断进度。`condition_not_met` 表示等待条件，例如年龄、并发名额或分片就绪，不等同操作失败；`completed` 仅表示对应步骤完成，应继续查看迁移状态及查询结果。
+查看 `step.step_status`、`info`、`migration` 和 `phase_execution` 可以了解当前进度。`condition_not_met` 表示仍在等待，例如索引尚未达到指定年龄、没有可用的并发名额或分片尚未就绪。某个步骤显示 `completed` 后，还需查看后续步骤和迁移状态。
 
 | 观察结果 | 处理方式 |
 | --- | --- |
-| 别名尚未切换，归档等待或失败 | 源数据仍保留，已经设置的写入保护继续保留；按 `info` 排查仓库、权限、分配或并发名额 |
-| 别名已切换，删源尚未完成 | 读别名已查询冷目标，源继续保留；检查删除年龄条件、权限及冷分片是否就绪 |
-| 操作已失败 | 先修复具体原因，再对源索引调用下方 retry；PUT 更新策略本身不代替失败重试 |
-| 源已删除 | 对源调用 explain 返回 404 属正常现象；通过读别名查询，或检查冷目标设置和对应快照 |
+| 别名尚未切换，归档等待或失败 | 源数据和已设置的写入保护会保留。根据 `info` 检查仓库、权限、分片分配或并发名额 |
+| 别名已切换，源索引尚未删除 | 读别名已经指向冷索引。检查删除年龄条件、权限，以及冷分片是否就绪 |
+| 操作已失败 | 先修复失败原因，再对源索引调用下方 retry。只 PUT 更新策略无法恢复失败动作 |
+| 源索引已删除 | 对源索引调用 Explain 会返回 404。可通过读别名查询数据，或检查冷索引设置和对应快照 |
 
 ```http
 POST /_ilm/retry/logs-hot-000001
 ```
 
-重试会对账已有迁移的快照和目标，不把 `FAILED`、`PARTIAL` 快照当作成功。不要为重试手工覆盖、删除仍被迁移引用的快照，或创建同名目标。移除/更换策略不会自动把已切换的别名迁回源索引、恢复源写入或释放快照引用；相关控制接口仍须结合当前迁移状态使用。
+重试时，系统会先检查本次迁移已有的快照和冷索引，再继续执行。状态为 `FAILED` 或 `PARTIAL` 的快照无法通过校验。请保留仍被迁移引用的快照，并由系统处理目标索引，手工覆盖、删除快照或创建同名目标可能使迁移无法继续。
 
-同策略的安全修改按[更新策略](#update-policy)在后续有效调度时应用。新策略保存成功、某个步骤完成或集群 green，均不能单独证明完整归档和删源已经完成。
+移除或更换策略后，已经切换的别名、源索引的写入保护和快照引用仍会保留。操作前应先查看迁移状态，确认需要怎样处理这些资源。
+
+同一策略的更新按[更新策略](#update-policy)的规则在后续调度中生效。确认归档完成时，需要检查迁移状态、读别名的实际查询结果，以及源索引是否按配置保留或删除。
 
 ---
 
@@ -1175,8 +1010,8 @@ POST /_ilm/retry/logs-hot-000001
 
 | 参数                            | 描述                                      | 类型     | 验证                    |
 | ------------------------------- | ----------------------------------------- | -------- | ----------------------- |
-| `num_new_shards`                | 目标主分片数量。                            | `int`    | 必须 > 0                |
-| `max_shard_size`                | 每个分片的最大大小，系统据此计算分片数。      | `string` | 必须 > 0                |
+| `number_of_shards` / `num_new_shards` | 目标主分片数。PUT 时任选一种名称，查询时显示 `num_new_shards`。 | `int` | 必须 > 0 |
+| `max_shard_size`                | 按源索引主分片和副本的总存储大小推算目标分片数。 | `string` | 必须 > 0                |
 | `percentage_of_source_shards`   | 目标分片数为原分片数的百分比。               | `double` | 必须 > 0.0 且 < 1.0     |
 
 | 可选参数                     | 描述                                                  | 类型     | 默认值 |
@@ -1184,6 +1019,8 @@ POST /_ilm/retry/logs-hot-000001
 | `target_index_name_template` | 目标索引名称模板（Mustache 格式，语言须为 `mustache`）。 | `object` | 无     |
 | `aliases`                    | 新索引的别名列表。                                      | `array`  | 无     |
 | `force_unsafe`               | 是否允许不安全缩小。                                    | `boolean`| 无     |
+
+目标主分片数建议选择源主分片数的因数，并小于源主分片数。例如，8 个主分片可缩小为 2 个或 4 个。如果指定为 3，Easysearch 会选择 2 个。缩小完成后，源索引会保留，并恢复动作前的写入设置。
 
 ```json
 PUT _ilm/policy/my_policy
@@ -1193,7 +1030,7 @@ PUT _ilm/policy/my_policy
       "warm": {
         "actions": {
           "shrink": {
-            "num_new_shards": 1
+            "number_of_shards": 1
           }
         }
       }
@@ -1265,74 +1102,31 @@ PUT _ilm/policy/my_policy
 
 ### rollup
 
-在生命周期操作中自动创建 rollup 作业，将细粒度时序数据汇总为粗粒度数据以节省存储空间。
-
-**执行步骤**：创建 Rollup 作业 → 等待 Rollup 完成（共 2 步）。
-
-| 参数         | 描述                | 类型     | 是否必需 |
-| ------------ | ------------------- | -------- | -------- |
-| `ism_rollup` | ILM Rollup 配置对象。 | `object` | 是       |
+在生命周期中创建 Rollup 作业，将细粒度时序数据汇总为粗粒度数据。该动作先创建作业，再等待汇总完成。
 
 #### ILM Rollup 配置
 
-| 参数           | 描述                                                   | 类型     | 是否必需 | 验证                        |
-| -------------- | ------------------------------------------------------ | -------- | -------- | --------------------------- |
-| `description`  | Rollup 作业描述。                                       | `string` | 是       | —                           |
-| `target_index` | 存储 rollup 结果的目标索引名称。                         | `string` | 是       | 不能为空；当前版本不要求目标索引必须以 `rollup` 开头 |
-| `page_size`    | 每批处理的文档数。                                       | `int`    | 是       | 1 ~ 10000                   |
-| `dimensions`   | 维度定义列表。                                           | `array`  | 是       | 第一个必须是 `date_histogram` |
-| `metrics`      | 指标聚合定义列表。                                       | `array`  | 是       | —                           |
+作业配置包含以下字段。
 
-```json
-PUT _ilm/policy/my_policy
-{
-  "policy": {
-    "phases": {
-      "cold": {
-        "actions": {
-          "rollup": {
-            "ism_rollup": {
-              "description": "Hourly rollup",
-              "target_index": "hourly-metrics-rollup",
-              "page_size": 1000,
-              "dimensions": [
-                {
-                  "date_histogram": {
-                    "source_field": "@timestamp",
-                    "fixed_interval": "1h",
-                    "timezone": "UTC"
-                  }
-                },
-                {
-                  "terms": {
-                    "source_field": "host.name"
-                  }
-                }
-              ],
-              "metrics": [
-                {
-                  "source_field": "cpu.usage",
-                  "metrics": [
-                    { "avg": {} },
-                    { "max": {} },
-                    { "min": {} }
-                  ]
-                }
-              ]
-            }
-          }
-        }
-      }
-    }
-  }
-}
-```
+| 参数 | 描述 | 类型 | 是否必需 | 验证 |
+| --- | --- | --- | --- | --- |
+| `description` | Rollup 作业描述。 | `string` | 是 | — |
+| `target_index` | 保存汇总结果的目标索引名称。 | `string` | 是 | 不能为空，名称无需以 `rollup` 开头 |
+| `page_size` | 每批处理的文档数。 | `int` | 是 | 1 ~ 10000 |
+| `dimensions` | 维度定义列表。 | `array` | 是 | 第一个必须是 `date_histogram` |
+| `metrics` | 指标聚合定义列表。 | `array` | 是 | — |
+
+独立汇总作业的配置、管理和查询用法见[数据汇总]({{< relref "/docs/features/data-retention/rollup" >}})。
 
 ---
 
 ### wait_for_snapshot
 
-在删除索引之前，等待指定的快照管理策略（SLM）完成执行。确保被删除索引的快照是可用的。
+删除索引前，等待指定的快照生命周期策略（SLM）成功创建一份包含当前索引的快照。这份快照的实际开始时间必须等于或晚于本次 `wait_for_snapshot` 动作的开始时间。早于该时间的快照无法满足删除条件。
+
+该动作会等待 SLM 按自己的计划创建快照，因此需要开启 SLM 调度，并确保快照范围包含待删除的索引。如果用于检查的快照已被删除、无法读取或未包含当前索引，动作会失败并保留源索引。修正快照策略或仓库问题后，可通过 ILM 重试继续。
+
+使用此检查前，需要将所有节点升级到 Easysearch 3.0.0。集群仍有 2.x 节点时，SLM 会继续按旧格式保存执行结果和清理状态。所有节点升级完成后，下一次成功创建快照时，才会保存新的快照核验信息。如果旧成功记录缺少这些信息，需要等待该 SLM 策略再次成功创建快照。
 
 | 参数     | 描述                          | 类型     | 是否必需 |
 | -------- | ----------------------------- | -------- | -------- |
@@ -1357,6 +1151,14 @@ PUT _ilm/policy/my_policy
 ```
 
 ---
+
+## 手动移动 ILM 执行位置
+
+要调整索引接下来执行的阶段、动作或步骤，参见[手动移动执行位置](./ilm-api.md#move)。
+
+## 暂停和恢复 ILM
+
+要查询集群调度状态、暂停或恢复 ILM，参见[查询、暂停和恢复 ILM](./ilm-api.md#operation-mode)。
 
 ## 完整示例
 
@@ -1387,7 +1189,7 @@ PUT _ilm/policy/production_lifecycle
             "max_num_segments": 1
           },
           "shrink": {
-            "num_new_shards": 1
+            "number_of_shards": 1
           },
           "allocate": {
             "require": {
@@ -1460,9 +1262,11 @@ PUT /logs-prod-000001
 
 ### 检查生命周期状态
 
-```
+```http
 GET /_ilm/explain/logs-prod*?show_policy=true
 ```
+
+3.0.0 的标准 Explain 用法见[查询索引进度](./ilm-api.md#explain)。
 
 ### 手动为已有索引添加策略
 
