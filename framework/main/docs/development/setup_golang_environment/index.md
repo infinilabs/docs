@@ -2,11 +2,11 @@
 title: "Setting Up the Golang Environment"
 date: 0001-01-01
 summary: "Setting Up the Golang Environment #  Refer the official guide to install Golang: https://go.dev/doc/install
-Golang Version #  Verify your Go version (1.21+ required):
-➜ ~ go version go version go1.23.3 darwin/arm64 Directory Setup #  Create the necessary directory structure:
+Golang Version #  Verify your Go version:
+➜ loadgen git:(master) ✗ go version go version go1.23.3 darwin/arm64 Directory Setup #  Create the necessary directory structure:
 cd ~/go/src/ mkdir -p infini.sh/  Note: The code must be located under your personal directory at ~/go/src/infini.sh.
 Other locations are not allowed—this is a strict requirement.
- Cloning Dependencies #  Clone the framework repository:"
+ Cloning Dependencies #  Clone the required dependency repositories:"
 ---
 
 
@@ -16,10 +16,10 @@ Refer the official guide to install Golang: [https://go.dev/doc/install](https:/
 
 ## Golang Version
 
-Verify your Go version (1.21+ required):
+Verify your Go version:
 
 ```bash
-➜  ~ go version
+➜  loadgen git:(master) ✗ go version
 go version go1.23.3 darwin/arm64
 ```
 
@@ -37,43 +37,35 @@ mkdir -p infini.sh/
 
 ## Cloning Dependencies
 
-Clone the framework repository:
+Clone the required dependency repositories:
 ```bash
 cd ~/go/src/infini.sh
-git clone git@github.com:infinilabs/framework.git
+git@github.com:infinilabs/framework.git
 ```
-
-> Note: No separate vendor repository is needed. All dependencies are managed via Go modules.
 
 ## Cloning Application Code
 
 For example, to work with the Loadgen project:
 ```bash
 cd ~/go/src/infini.sh
-git clone git@github.com:infinilabs/loadgen.git
+git@github.com:infinilabs/loadgen.git
 ```
 ## Building the Project
 
 Build the project using the Makefile:
 ```bash
 cd loadgen
-make build
+make
 ```
+The make command will automatically download the required dependency repositories.
 
 ## Customization Build with Built-in Environments
 
-For example, if you want to expose more debug-level information, such as detecting data races, you can compile a debug build:
+For example, if you want to expose more debug-level information, such as detecting data races, you can compile a debug build. You may also specify the `GOPATH` as needed. Use the following command:
 
 ```bash
-DEV=true make build
+DEV=true GOPATH="/Users/<Replace_with_your_username>/go" make build
 ```
-
-You can also specify a custom `GOPATH` if needed:
-
-```bash
-GOPATH="/Users/<your_username>/go" make build
-```
-
 To learn more about the Makefile and its commands, refer to this [Reference](../references/makefile.md).
 
 
