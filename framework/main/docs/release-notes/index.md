@@ -2,7 +2,7 @@
 title: "Release Notes"
 date: 0001-01-01
 summary: "Release Notes #  Information about release notes of INFINI Framework is provided here.
-Latest (In development) #  ❌ Breaking changes #  🚀 Features #   feat: support team-based scope for sharing services #258 feat: add semantic, hybrid, and nested query support #265 feat: extract BuildFuzzinessQueryClauses as public API #266  🐛 Bug fix #  ✈️ Improvements #   refactor: use PathUnescape to decode query param filter #249 chore: move entity provider to non-managed mode #250 chore: always enable orm hooks #250 refactor: refactoring permission registry #250 chore: add util to index_document #250 refactor: refactoring for principal cache #253 refactor: refactoring http error handling #254 refactor: refactoring user and permissions #256 chore: improve badger logging #260 chore: handle self-signed certs oauth client #263 chore: add collapse parameter to query builder #264 refactor: refactoring fuzziness logic chore: add util to clone context chore: add util to get request header  1."
+Latest (In development) #  ❌ Breaking changes #   ReadGuard rules now interpret glob metacharacters. Literal names containing these characters require escaping or singleton character groups. On Unix, literal backslashes also require escaping. #434 pipeline configs are now validated at compile time before they are persisted or distributed: unknown processors, missing required fields, constructor errors and scope-violating sub-chains are rejected up front instead of surfacing at runtime, and every registered processor constructor is audited to return an error (never panic) on an empty config."
 ---
 
 
@@ -13,14 +13,94 @@ Information about release notes of INFINI Framework is provided here.
 
 ## Latest (In development)  
 ### ❌ Breaking changes  
+- `ReadGuard` rules now interpret glob metacharacters. Literal names containing these characters require escaping or singleton character groups. On Unix, literal backslashes also require escaping. #434
+- pipeline configs are now validated at compile time before they are persisted or distributed: unknown processors, missing required fields, constructor errors and scope-violating sub-chains are rejected up front instead of surfacing at runtime, and every registered processor constructor is audited to return an error (never panic) on an empty config. #433
+### 🚀 Features  
+- feat(pipeline): unified pipeline engine foundation — record contracts declared per processor (`ContractProvider` with `Scope`/`Namespace`/`Granularity`, enforced by `NewPipelineWithScope`, `batch_only` processors restricted to direct members of record hosts), payload-agnostic record codecs with namespace declaration and in-place upgrade registration (`RegisterRecordCodecOrReplace`, `ListRecordCodecs`), in-memory lanes with self-healing `lane.GetOrCreate`, and per-step stats (`Context.StepStat`) for sequential runs feeding document-level timelines. #433
+- feat(pipeline): distributed deployment management — `PipelineConfigV2`/`PipelineDeployment` ORM models and a deployment reconciler that pushes configs to instances through configs-center: instance-targeted selectors with exact per-instance convergence, disabling a deployment propagates to instances, deleting one cascades config recall, name-based status matching, and instance runtime reporting in `POST /configs/_sync`. #433
+- feat(pipeline): pipeline rollback gate — a config distribution that fails on an instance rolls the deployment back instead of leaving instances half-applied, with instance-side failure visibility in the deployment status. #433
+- feat(pipeline): lane-based bulk indexing, the memory-path twin of the disk-queue bulk pipeline — `merge_to_bulk_lane` aggregates queue/lane input into combined bulk payloads written to an in-memory lane, `bulk_indexing_lane` ships them to Elasticsearch and settles the batch receipt on success. #433
+- feat(pipeline): add the `case` processor — ordered multi-way dispatch for enumerated routing: the first matching branch runs (exactly one arm executes) with an optional `default` chain, unmatched records pass through unchanged when no `default` is set; arms match on `values` (typed `in`-style membership against the block's `field`) or on any condition (`when`), combinable with AND, and evaluate against the current record inside per-record sub-chains. #433
+- feat(configs): per-instance config rows shadow group defaults, enabling edge-rule variants per instance without forking the group config; heartbeat upserts preserve server-owned display metadata (`alias`) and group assignments. #433
+- feat(queue): disk-queue consumer self-heal — offsets parked at a missing write head re-open the segment (or keep waiting for it) instead of erroring forever, so consumers closing their lane on exit no longer wedge producers. #433
+- feat: support glob rules in `ReadGuard` to authorize matching directories without enumerating the filesystem. Rules support relative paths and path component cleanup, with documented escaping and symbolic-link behavior. #434
+- feat: add MCP (Model Context Protocol) server support — auto-expose UI routes as MCP tools via `api.MCPTool()` annotation
+- feat: add MCP configuration section (`web.mcp.enabled`, `web.mcp.base_path`, `web.mcp.stateless`, `web.mcp.disable_streaming`)
+- feat: add MCP authorization filter — per-tool RBAC via `api.RequirePermission()` + `RegisterMCPToolAuthorizer()`
+- feat: support standalone StreamableHTTP MCP server with typed tool schemas and loopback handlers
+- feat: auto-generate MCP tool input schemas (`path_params`/`query`/`headers`/`body`) from registered routes
+- feat: make reuse_port tri-state and watch config dir even when missing #393
+- feat(security): add unified password login and static-auth user registry #395
+- perf(sqlite): replace the WASM SQLite driver (ncruces/wazero) with modernc (pure-Go upstream SQLite) — removes the WASM interpreter + custom VFS overhead that dominated CPU profiles; no cgo, cross-compiles with `CGO_ENABLED=0`, no on-disk format change
+- perf(sqlite): set per-connection PRAGMAs (WAL, busy_timeout, foreign_keys) via the DSN and enable 256 MiB mmap_size — applies to every pooled connection (not just one) and serves the metadata store via memory-mapped I/O instead of pread syscalls
+- perf(sqlite): auto-create expression indexes from elastic_mapping tags, now including nested object fields via dotted `$.parent.child` paths — the SQLite ORM indexes `json_extract(raw,'$.field')` for keyword/date/long/integer/boolean/double fields, turning full-table scans into B-tree lookups with zero query or model changes
+- feat: search provider injection + easysearch cluster CRUD module #398
+- feat(otel): add the canonical log data model (`core/otel`) aligned with the OpenTelemetry Logs Data Model — lowercase snake_case field naming (`log_level`, `host_name`, `trace_id`, ...), `LogRecord ↔ event.Event` interconversion (Attributes→Fields, Resource→`Meta["resource"]`), and the queue envelope codec byte-compatible with the agent LogEvent JSON
+- feat(pipeline): add the `for_each` processor — splits a message batch into records, runs a sub-chain per record with the `RecordContextKey` convention, honors drop markers (`drop_event`), and re-encodes in place; payload handling is codec-pluggable (`RegisterRecordCodec`, default `otel` envelope) so the processor stays payload-agnostic
+- feat(pipeline): promote the record-processing convention to a framework-level ecosystem — payload-agnostic `for_each` with pluggable `RecordCodec`s, configurable sub-chain failure strategies (`on_failure: ignore|tag|fail` with `failure_tag`), the optional `BatchProcessor` interface for batch-native processors, and failure-tag routing (`FailureTagsKey`); full specification in the pipeline record reference; plus domain-qualified processor registration (`RegisterDomainProcessor`) — bare names stay YAML keys (full config compatibility) while the catalog groups by category (`GET /pipeline/processors?grouped=1`) and `category:name` aliases allow explicit lookups
+- feat(pipeline): add processor config metadata registration (`RegisterProcessorPluginWithConfigMetadata`) and the `GET /pipeline/processors` discovery endpoint, so pipeline designer UIs can render configuration forms
+- feat(otlp): add the OTLP/gRPC transport — resource-grouped `ExportLogsServiceRequest` codec plus the `otlp_export` processor that ships batches to any OTLP collector (e.g. the gateway's intake on `:4317`) and keeps batches unacknowledged on failure so the local queue redelivers; the codec and export live in the enterprise plugin tree (`plugins/enterprise/otlp`) with a `core/shipper` registry for queue-free direct shipping
+- feat(shipper): add the `core/shipper` direct-ship registry — producers with their own durable source (e.g. file tailing with offset checkpoints) can bypass the local queue and hand envelope batches straight to a registered shipper; implementations register a `Shipper` factory by name, keeping the open-source core free of transport dependencies
+- feat(orm): cross-backend aggregation engine — metrics (min/max/sum/avg/value_count), bucket (terms/histogram/range) and pipeline aggregations run unchanged on the Elasticsearch and SQLite backends
+- feat(crud): extend the generated CRUD with migration hooks driven by CocoAI's hand-written handlers — `ExtraOptions` per action (login, CORS, sensitive-field masking), custom `IDParam`, `CtxDecorate` orm-context markers, `UpdateMode` partial/full/`?replace=` with `ProtectedFields` + `PrepareUpdate`, best-effort `PostCreate/PostUpdate/PostDelete`, `PostGet` refinement, and `PrepareSearch`/`PostSearch` for injected filters and per-hit mapping; the MCP tool now registers on GET _search only (no duplicate tool names); `SkipActions` keeps hand-written endpoints where the generator cannot express the semantics (upsert/replace-keeping-system-fields, cache-first fetch); full-object update mode now merges through a map so `ProtectedFields` are restored from the loaded record, and `PrepareUpdate` receives the raw body as the delta
+- feat(orm): fluent `SetAggs` query-builder API and a refactored SQLite SQL builder backing it
+- feat(security): add deletion guards `SafeRemoveAll`/`IsDangerousPath`/`IsPathWithin` (`core/util`) so externally-driven deletes (configured repository roots, control-plane-supplied paths) can never act as a general `rm -rf` — system-critical locations and bare data roots are refused (content under data roots stays allowed, e.g. `/var/lib/elasticsearch`), containment is strict and symlink-resolved, and unsafe targets fail loudly instead of silently deleting #410
+- feat(configs): managed-config server with token auth — `POST /instance/_register` mints a per-instance token (read-once body handling so bare Instance payloads register correctly), `POST /configs/_sync` does heartbeat + hash fast-path + version diff with instance-token validation, and `POST /instance/_exchange_token` rotates tokens with a 1h grace window; tokens are stored sha256-hashed and compared in constant time #405
+- feat(queue): add the `queue_output` processor — chain-tail batch→queue bridge enabling two-stage pipelines (process on one queue, `bulk_indexing` from another); push failures leave the offset uncommitted (at-least-once) #405
+- feat(sqlite): self-heal FTS index corruption on writes — ORM write/delete statements failing with `SQLITE_CORRUPT_VTAB` (torn FTS5 shadow pages after an unclean shutdown) trigger a serialized rebuild of the FTS indexes from their content table and retry once; FTS indexes are derived data, so regeneration never loses rows #406
+- perf(pipeline): probe the current record via `Parameters.Peek` — the `GetValue` miss path built a stack-capturing error for every `CurrentRecord` call outside a record scope (µs + 6 allocs per if/then/else evaluation); the bare locked map read restores the no-record path to pre-fix allocation counts #408
+
+### 🐛 Bug fix  
+- fix(pipeline): the unified `output` processor accepts a bare queue name or a full config object. #433
+- fix(agent): mint the reverse-channel loopback API token agents were missing, so agent-initiated loopback calls authenticate again. #433
+- fix(agent): skip the deployment reconcile loop and guard ORM access on lightweight agent builds that carry no metadata store. #433
+- fix(queue): `disk_queue.max_used_bytes` now counts only `data/queue`, so unrelated application data no longer blocks queue writes or prevents startup. #431
+- fix: expand configs.template when loading templated config files #391
+- fix: register elasticsearch instance even when version probe fails #393
+- fix: health api requires a system cluster that may not exist #393
+- fix: pipeline task not visible right after creation #393
+- fix(sqlite): whitelist field identifiers spliced into SQL text — query-supplied field names (`?filter`, `?sort`, legacy conds, GroupBy) were rendered into `json_extract` paths and ORDER BY fragments without escaping, enabling SQL injection by an authenticated caller; identifiers are now validated against a strict whitelist and invalid ones degrade to NULL (predicates match nothing, ORDER BY/GROUP BY degrade to constants) #412
+- fix(elastic+pipeline): keystore-backed cluster credentials + pipeline config reload — `SecretString`'s shadow mask no longer replaces the real basic_auth/token on ORM round-trips (`StashClusterSecrets`/`HydrateClusterSecrets`/`RemoveClusterSecrets`; in-memory real values win, API responses keep the mask), and config-reload change detection no longer reports processors as equal to themselves #407
+- fix(pipeline): if/then/else evaluates against the current record inside per-record sub-chains — conditions were checked against the record-less pipeline Context and silently never fired inside `for_each`; they now resolve the bound record's fields, falling back to the context at pipeline level #408
+- fix(queue): label selector AND semantics, kafka partition commits, consumer config overrides — `GetConfigByLabels` requires ALL requested label pairs (a queue tagged `{topic:x}` is no longer selected by a `{topic:x, env:prod}` selector; `matched` defaults to false and is enabled only when every pair verifies), kafka `CommitOffset` persists each partition's own offset instead of overwriting partition 0, and the queue-consumer processor applies its `consumer` overrides to a `Clone()` covering every field instead of mutating the shared registry config #413
+
+### ✈️ Improvements  
+- refactor: resolve Windows junctions during path canonicalization, matching symbolic-link behavior. #435
+- refactor: add EventSink support to overall utilization collector #387
+- refactor: enable CORS for GET /setting/application #390
+- refactor: rate limit the large cluster warning in metric collection #394
+- docs: catalog built-in processors and condition operators in the pipeline/conditions references #414
+- docs: per-processor and per-condition reference sections — one page for each of the 51 registered processors and 16 condition operators, in a uniform format (category/scope, configuration parameters with types and defaults, examples) #414
+- fixdoc: replace relref shortcodes embedded in link destinations with plain relative page links, silencing the docs build's broken-relref "Page not found" warnings #415
+
+## 1.4.2 (2026-06-23)
+### ❌ Breaking changes  
+- refactor: native security are disabled by default #283
+- refactor: refactoring to simplify go modules #300
+
 ### 🚀 Features  
 - feat: support team-based scope for sharing services #258
 - feat: add semantic, hybrid, and nested query support #265
 - feat: extract BuildFuzzinessQueryClauses as public API #266
+- feat(keystore): support large stdin secrets (>1024 bytes) and multiline #271
+- feat(cors): add X-SERVICE-ID to allowed CORS headers #275
+- feat: output HTTP access logs to file
+- feat(metrics): monitor each disk and network interface independently for bottleneck detection
+- feat(metrics): auto-detect network interface bandwidth per device (Linux, macOS, Windows)
+- feat(metrics): identify specific bottleneck device (e.g., `disk_io:nvme0n1`, `network:eth0`)
+- feat(cookie): prevent aggressive session cookie expiration #284
+- feat(client): support token-based authorization #288
+- feat: add pluggable sink to host metrics collectors #288
+- feat: add access_token to security #359
+- feat: smtp processor support parse dynamic content attachments from message #374
+- feat: add static rule based authorization #375
+- feat: allow to specify OS user when installing the service #380
+- feat: only return tokens owned by the current user #381
 
 ### 🐛 Bug fix  
 ### ✈️ Improvements  
-
+- chore: API Handler Registration Improvements #283
+- refactor: add priority ordering to HTTP auth filter pipeline; new `RegisterHTTPAuthFilterProviderWithPriority` API #370
 - refactor: use PathUnescape to decode query param filter #249
 - chore: move entity provider to non-managed mode #250
 - chore: always enable orm hooks #250
@@ -35,8 +115,14 @@ Information about release notes of INFINI Framework is provided here.
 - refactor: refactoring fuzziness logic
 - chore: add util to clone context
 - chore: add util to get request header
-
-
+- chore: permissions refactoring
+- chore: security configuration structure enhanced
+- chore: remove unused grpc and cuckoo filter"
+- chore: update seelog for vfs #363
+- chore: udpate update desc to api token, fix permission #372
+- chore: unify permission in user's session #379
+- chore: skip module start in service control mode #380
+- chore: register access_token api only if the feature is enabled #381
 
 ## 1.4.0 (2025-12-19)
 ### ❌ Breaking changes  
