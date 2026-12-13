@@ -2,7 +2,7 @@
 title: "Release Notes"
 date: 0001-01-01
 summary: "Release Notes #  Information about release notes of INFINI Console is provided here.
-Latest (In development) #  ❌ Breaking changes #  🚀 Features #  🐛 Bug fix #  ✈️ Improvements #   chore: add native Go modules support for Console build and PR checks  1.30.2 (2026-03-16) #  ❌ Breaking changes #  🚀 Features #  🐛 Bug fix #  ✈️ Improvements #   This release includes updates from the underlying Framework v1."
+Latest (In development) #  ❌ Breaking changes #  🚀 Features #   feat: configurable rollup retention (metrics.rollup.retention, default 30d). Values are days or hours such as 30d or 48h, read when the rollup template is initialized; re-run it after a change.  🐛 Bug fix #  ✈️ Improvements #   chore: add native Go modules support for Console build and PR checks  1."
 ---
 
 
@@ -13,6 +13,7 @@ Information about release notes of INFINI Console is provided here.
 ## Latest (In development)  
 ### ❌ Breaking changes  
 ### 🚀 Features  
+- feat: configurable rollup retention (`metrics.rollup.retention`, default `30d`). Values are days or hours such as `30d` or `48h`, read when the rollup template is initialized; re-run it after a change.
 ### 🐛 Bug fix  
 ### ✈️ Improvements  
 - chore: add native Go modules support for Console build and PR checks
