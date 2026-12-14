@@ -338,7 +338,14 @@ if(location.hash){const id=decodeURIComponent(location.hash.slice(1));if(idToLi.
   <span style=color:#ff79c6>&#34;failed_indices&#34;</span>: []
 }
 </code></pre></div><hr><h3 id=remove-policy>移除索引策略
-<a class=anchor href=#remove-policy>#</a></h3><p>从指定索引上移除生命周期策略。3.0.0 的标准请求、索引选项和响应见<a href=/easysearch/main/docs/features/data-retention/ilm-api/#remove-delete>解绑索引和删除策略</a>。</p><p>旧接口 <code>POST /_ilm/remove/{index}</code> 已标记为 Deprecated，仍可使用，响应包含 <code>updated_indices</code>、<code>failures</code> 和 <code>failed_indices</code>。脚本改用 <code>POST /{index}/_ilm/remove</code> 后，需要按 <code>has_failures</code> 和 <code>failed_indexes</code> 读取结果。标准接口还会清除索引的 <code>index.lifecycle.name</code> 设置。</p><hr><h3 id=change-policy>变更索引策略
+<a class=anchor href=#remove-policy>#</a></h3><p>从指定索引上移除生命周期策略。3.0.0 的标准请求、索引选项和响应见<a href=/easysearch/main/docs/features/data-retention/ilm-api/#remove-delete>解绑索引和删除策略</a>。</p><p>旧接口 <code>POST /_ilm/remove/{index}</code> 已标记为 Deprecated，仍可使用，响应包含 <code>updated_indices</code>、<code>failures</code> 和 <code>failed_indices</code>。脚本改用 <code>POST /{index}/_ilm/remove</code> 后，需要按 <code>has_failures</code> 和 <code>failed_indexes</code> 读取结果。标准接口还会清除索引的 <code>index.lifecycle.name</code> 设置。</p><h4 id=旧版-remove-请求与响应示例deprecated>旧版 Remove 请求与响应示例（Deprecated）
+<a class=anchor href=#%e6%97%a7%e7%89%88-remove-%e8%af%b7%e6%b1%82%e4%b8%8e%e5%93%8d%e5%ba%94%e7%a4%ba%e4%be%8bdeprecated>#</a></h4><p>以下示例供维护旧脚本时对照。新脚本请使用<a href=/easysearch/main/docs/features/data-retention/ilm-api/#remove-delete>标准 Remove 接口</a>。</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-http data-lang=http>POST /_ilm/remove/log-test-000001
+</code></pre></div><p>成功解绑一个索引时，旧接口返回以下结果。</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-json data-lang=json>{
+  <span style=color:#ff79c6>&#34;updated_indices&#34;</span>: <span style=color:#bd93f9>1</span>,
+  <span style=color:#ff79c6>&#34;failures&#34;</span>: <span style=color:#ff79c6>false</span>,
+  <span style=color:#ff79c6>&#34;failed_indices&#34;</span>: []
+}
+</code></pre></div><hr><h3 id=change-policy>变更索引策略
 <a class=anchor href=#change-policy>#</a></h3><p>将索引当前的策略替换为新策略。</p><h4 id=请求-1>请求
 <a class=anchor href=#%e8%af%b7%e6%b1%82-1>#</a></h4><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-fallback data-lang=fallback>POST /_ilm/change_policy/{index}
 </code></pre></div><h4 id=请求体-2>请求体
@@ -746,8 +753,51 @@ if(location.hash){const id=decodeURIComponent(location.hash.slice(1));if(idToLi.
   }
 }
 </code></pre></div><hr><h3 id=rollup>rollup
-<a class=anchor href=#rollup>#</a></h3><p>在生命周期中创建 Rollup 作业，将细粒度时序数据汇总为粗粒度数据。该动作先创建作业，再等待汇总完成。</p><h4 id=ilm-rollup-配置>ILM Rollup 配置
-<a class=anchor href=#ilm-rollup-%e9%85%8d%e7%bd%ae>#</a></h4><p>作业配置包含以下字段。</p><table><thead><tr><th>参数</th><th>描述</th><th>类型</th><th>是否必需</th><th>验证</th></tr></thead><tbody><tr><td><code>description</code></td><td>Rollup 作业描述。</td><td><code>string</code></td><td>是</td><td>—</td></tr><tr><td><code>target_index</code></td><td>保存汇总结果的目标索引名称。</td><td><code>string</code></td><td>是</td><td>不能为空，名称无需以 <code>rollup</code> 开头</td></tr><tr><td><code>page_size</code></td><td>每批处理的文档数。</td><td><code>int</code></td><td>是</td><td>1 ~ 10000</td></tr><tr><td><code>dimensions</code></td><td>维度定义列表。</td><td><code>array</code></td><td>是</td><td>第一个必须是 <code>date_histogram</code></td></tr><tr><td><code>metrics</code></td><td>指标聚合定义列表。</td><td><code>array</code></td><td>是</td><td>—</td></tr></tbody></table><p>独立汇总作业的配置、管理和查询用法见<a href=/easysearch/main/docs/features/data-retention/rollup/>数据汇总</a>。</p><hr><h3 id=wait_for_snapshot>wait_for_snapshot
+<a class=anchor href=#rollup>#</a></h3><p>在生命周期中创建 Rollup 作业，将细粒度时序数据汇总为粗粒度数据。该动作先创建作业，再等待汇总完成。</p><p><code>rollup</code> 动作必须包含 <code>ism_rollup</code> 对象。将下表中的作业参数放在 <code>ism_rollup</code> 内，直接写在 <code>rollup</code> 下会导致策略校验失败。</p><h4 id=ilm-rollup-配置>ILM Rollup 配置
+<a class=anchor href=#ilm-rollup-%e9%85%8d%e7%bd%ae>#</a></h4><p>作业配置包含以下字段。</p><table><thead><tr><th>参数</th><th>描述</th><th>类型</th><th>是否必需</th><th>验证</th></tr></thead><tbody><tr><td><code>description</code></td><td>Rollup 作业描述。</td><td><code>string</code></td><td>是</td><td>—</td></tr><tr><td><code>target_index</code></td><td>保存汇总结果的目标索引名称。</td><td><code>string</code></td><td>是</td><td>不能为空，名称无需以 <code>rollup</code> 开头</td></tr><tr><td><code>page_size</code></td><td>每批处理的文档数。</td><td><code>int</code></td><td>是</td><td>1 ~ 10000</td></tr><tr><td><code>dimensions</code></td><td>维度定义列表。</td><td><code>array</code></td><td>是</td><td>第一个必须是 <code>date_histogram</code></td></tr><tr><td><code>metrics</code></td><td>指标聚合定义列表。</td><td><code>array</code></td><td>是</td><td>—</td></tr></tbody></table><h4 id=按小时汇总主机指标>按小时汇总主机指标
+<a class=anchor href=#%e6%8c%89%e5%b0%8f%e6%97%b6%e6%b1%87%e6%80%bb%e4%b8%bb%e6%9c%ba%e6%8c%87%e6%a0%87>#</a></h4><p>索引进入 <code>cold</code> 阶段后，以下策略按 <code>@timestamp</code> 划分小时区间，按 <code>host.name</code> 分组汇总各主机的 <code>cpu.usage</code> 指标。汇总数据写入 <code>hourly-metrics-rollup</code>，支持查询平均值、最大值和最小值。对于 <code>avg</code>，Rollup 保存总和与数值个数，查询时再计算平均值。</p><p>本例假设源索引中的字段映射如下。</p><ul><li><code>@timestamp</code> 为 <code>date</code> 类型。</li><li><code>host.name</code> 为可聚合的 <code>keyword</code> 类型。</li><li><code>cpu.usage</code> 为数值类型。</li></ul><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-http data-lang=http>PUT /_ilm/policy/hourly-metrics-policy
+{
+  &#34;policy&#34;: {
+    &#34;phases&#34;: {
+      &#34;cold&#34;: {
+        &#34;actions&#34;: {
+          &#34;rollup&#34;: {
+            &#34;ism_rollup&#34;: {
+              &#34;description&#34;: &#34;Hourly rollup&#34;,
+              &#34;target_index&#34;: &#34;hourly-metrics-rollup&#34;,
+              &#34;page_size&#34;: 1000,
+              &#34;dimensions&#34;: [
+                {
+                  &#34;date_histogram&#34;: {
+                    &#34;source_field&#34;: &#34;@timestamp&#34;,
+                    &#34;fixed_interval&#34;: &#34;1h&#34;,
+                    &#34;timezone&#34;: &#34;UTC&#34;
+                  }
+                },
+                {
+                  &#34;terms&#34;: {
+                    &#34;source_field&#34;: &#34;host.name&#34;
+                  }
+                }
+              ],
+              &#34;metrics&#34;: [
+                {
+                  &#34;source_field&#34;: &#34;cpu.usage&#34;,
+                  &#34;metrics&#34;: [
+                    { &#34;avg&#34;: {} },
+                    { &#34;max&#34;: {} },
+                    { &#34;min&#34;: {} }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}
+</code></pre></div><p>独立汇总作业的配置、管理和查询用法见<a href=/easysearch/main/docs/features/data-retention/rollup/>数据汇总</a>。</p><hr><h3 id=wait_for_snapshot>wait_for_snapshot
 <a class=anchor href=#wait_for_snapshot>#</a></h3><p>删除索引前，等待指定的快照生命周期策略（SLM）成功创建一份包含当前索引的快照。这份快照的实际开始时间必须等于或晚于本次 <code>wait_for_snapshot</code> 动作的开始时间。早于该时间的快照无法满足删除条件。</p><p>该动作会等待 SLM 按自己的计划创建快照，因此需要开启 SLM 调度，并确保快照范围包含待删除的索引。如果用于检查的快照已被删除、无法读取或未包含当前索引，动作会失败并保留源索引。修正快照策略或仓库问题后，可通过 ILM 重试继续。</p><p>使用此检查前，需要将所有节点升级到 Easysearch 3.0.0。集群仍有 2.x 节点时，SLM 会继续按旧格式保存执行结果和清理状态。所有节点升级完成后，下一次成功创建快照时，才会保存新的快照核验信息。如果旧成功记录缺少这些信息，需要等待该 SLM 策略再次成功创建快照。</p><table><thead><tr><th>参数</th><th>描述</th><th>类型</th><th>是否必需</th></tr></thead><tbody><tr><td><code>policy</code></td><td>要等待的快照管理策略（SLM）名称。</td><td><code>string</code></td><td>是</td></tr></tbody></table><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-json data-lang=json>PUT _ilm/policy/my_policy
 {
   <span style=color:#ff79c6>&#34;policy&#34;</span>: {

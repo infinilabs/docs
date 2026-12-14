@@ -218,6 +218,24 @@ POST /_ilm/add/{index}
 
 旧接口 `POST /_ilm/remove/{index}` 已标记为 Deprecated，仍可使用，响应包含 `updated_indices`、`failures` 和 `failed_indices`。脚本改用 `POST /{index}/_ilm/remove` 后，需要按 `has_failures` 和 `failed_indexes` 读取结果。标准接口还会清除索引的 `index.lifecycle.name` 设置。
 
+#### 旧版 Remove 请求与响应示例（Deprecated）
+
+以下示例供维护旧脚本时对照。新脚本请使用[标准 Remove 接口](./ilm-api.md#remove-delete)。
+
+```http
+POST /_ilm/remove/log-test-000001
+```
+
+成功解绑一个索引时，旧接口返回以下结果。
+
+```json
+{
+  "updated_indices": 1,
+  "failures": false,
+  "failed_indices": []
+}
+```
+
 ---
 
 ### 变更索引策略 {#change-policy}
@@ -1104,6 +1122,8 @@ PUT _ilm/policy/my_policy
 
 在生命周期中创建 Rollup 作业，将细粒度时序数据汇总为粗粒度数据。该动作先创建作业，再等待汇总完成。
 
+`rollup` 动作必须包含 `ism_rollup` 对象。将下表中的作业参数放在 `ism_rollup` 内，直接写在 `rollup` 下会导致策略校验失败。
+
 #### ILM Rollup 配置
 
 作业配置包含以下字段。
@@ -1115,6 +1135,61 @@ PUT _ilm/policy/my_policy
 | `page_size` | 每批处理的文档数。 | `int` | 是 | 1 ~ 10000 |
 | `dimensions` | 维度定义列表。 | `array` | 是 | 第一个必须是 `date_histogram` |
 | `metrics` | 指标聚合定义列表。 | `array` | 是 | — |
+
+#### 按小时汇总主机指标
+
+索引进入 `cold` 阶段后，以下策略按 `@timestamp` 划分小时区间，按 `host.name` 分组汇总各主机的 `cpu.usage` 指标。汇总数据写入 `hourly-metrics-rollup`，支持查询平均值、最大值和最小值。对于 `avg`，Rollup 保存总和与数值个数，查询时再计算平均值。
+
+本例假设源索引中的字段映射如下。
+
+- `@timestamp` 为 `date` 类型。
+- `host.name` 为可聚合的 `keyword` 类型。
+- `cpu.usage` 为数值类型。
+
+```http
+PUT /_ilm/policy/hourly-metrics-policy
+{
+  "policy": {
+    "phases": {
+      "cold": {
+        "actions": {
+          "rollup": {
+            "ism_rollup": {
+              "description": "Hourly rollup",
+              "target_index": "hourly-metrics-rollup",
+              "page_size": 1000,
+              "dimensions": [
+                {
+                  "date_histogram": {
+                    "source_field": "@timestamp",
+                    "fixed_interval": "1h",
+                    "timezone": "UTC"
+                  }
+                },
+                {
+                  "terms": {
+                    "source_field": "host.name"
+                  }
+                }
+              ],
+              "metrics": [
+                {
+                  "source_field": "cpu.usage",
+                  "metrics": [
+                    { "avg": {} },
+                    { "max": {} },
+                    { "min": {} }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
 
 独立汇总作业的配置、管理和查询用法见[数据汇总]({{< relref "/docs/features/data-retention/rollup" >}})。
 

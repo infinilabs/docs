@@ -2,7 +2,7 @@
 title: "Easysearch"
 date: 0001-01-01
 summary: "版本发布日志 #  这里是 INFINI Easysearch 历史版本发布的相关说明。
-3.0.0 (In development) #  Breaking changes #   基于 Lucene 8 创建且符合兼容条件的历史索引在 3.0.0 中以只读方式打开，包括普通及 ZSTD 索引； 不支持继续写入、强制合并或 clone/split/shrink。升级前须在 2.5.1 版本中完成停写、写保护、 flush 和分片副本一致性检查，并保留备份；需要继续写入时，应通过 Reindex 迁移到新建索引。 该兼容能力不代表支持 1.15.x 集群直接滚动升级到 3.0.0，也不包含旧 k-NN 插件的 Lucene 7.x／Easysearch 1.x 历史向量格式。 1.15.x 集群的操作顺序见从 1.15.x 迁移到 3.0.0。 升级后本地集群状态会使用新格式。 3.0.0 能读取受支持旧版本保存的状态。新格式只用于节点本地的集群状态文件，现有索引无需为此重建。 一旦 3.0.0 写入新格式，就不能换回旧版本直接启动同一数据目录。升级前请保留可用备份，回退时使用升级前的备份。 升级准备见升级手册。 新建 OSQ HNSW 或 OSQ Disk 索引默认开启 index.mapping.exclude_source_vectors：物理 _source 不再重复保存向量， 搜索和 GET 等读取默认省略向量。Lucene 仍保留原精度向量供重排和恢复，需返回时显式设置 _source.exclude_vectors: false 或 URL 参数 _source_exclude_vectors=false。 历史索引不会因升级自动切换这一存储语义，详见OSQ HNSW 向量存储与取回 和OSQ Disk 向量读取。 移除 Java High Level REST Client，不再发布原 com."
+3.0.0 (2026-12-14) #  Breaking changes #   基于 Lucene 8 创建且符合兼容条件的历史索引在 3.0.0 中以只读方式打开，包括普通及 ZSTD 索引； 不支持继续写入、强制合并或 clone/split/shrink。升级前须在 2.5.1 版本中完成停写、写保护、 flush 和分片副本一致性检查，并保留备份；需要继续写入时，应通过 Reindex 迁移到新建索引。 该兼容能力不代表支持 1.15.x 集群直接滚动升级到 3.0.0，也不包含旧 k-NN 插件的 Lucene 7.x／Easysearch 1.x 历史向量格式。 1.15.x 集群的操作顺序见从 1.15.x 迁移到 3.0.0。 升级后本地集群状态会使用新格式。 3.0.0 能读取受支持旧版本保存的状态。新格式只用于节点本地的集群状态文件，现有索引无需为此重建。 一旦 3.0.0 写入新格式，就不能换回旧版本直接启动同一数据目录。升级前请保留可用备份，回退时使用升级前的备份。 升级准备见升级手册。 新建 OSQ HNSW 或 OSQ Disk 索引默认开启 index.mapping.exclude_source_vectors：物理 _source 不再重复保存向量， 搜索和 GET 等读取默认省略向量。Lucene 仍保留原精度向量供重排和恢复，需返回时显式设置 _source.exclude_vectors: false 或 URL 参数 _source_exclude_vectors=false。 历史索引不会因升级自动切换这一存储语义，详见OSQ HNSW 向量存储与取回 和OSQ Disk 向量读取。 移除 Java High Level REST Client，不再发布原 com."
 ---
 
 
@@ -10,7 +10,7 @@ summary: "版本发布日志 #  这里是 INFINI Easysearch 历史版本发布�
 
 这里是 INFINI Easysearch 历史版本发布的相关说明。
 
-## 3.0.0 (In development)
+## 3.0.0 (2026-12-14)
 
 ### Breaking changes
 
@@ -134,6 +134,8 @@ summary: "版本发布日志 #  这里是 INFINI Easysearch 历史版本发布�
 - 修正时间范围合并策略的跨度溢出、评分精度及候选段大小计算，完善合并失败后的异常与统计清理；
   合并调度器默认线程数正确采用节点 CPU 配置，并支持动态配置更新与重置。
 - 完成 ZSTD、自定义分词器、表达式、Percolator、Fast Terms、SQL、规则引擎等相关模块和插件的 Lucene 10 API 适配。
+- **ZSTD 原生压缩库升级。** 将随包提供的 libzstd 从 1.5.6 升级至 1.6.0，降低了 Linux x86_64 和 ARM64 平台的 glibc 符号版本依赖。
+  现有 ZSTD 索引格式和配置保持兼容，无需因原生库升级重建索引。详见[索引压缩]({{< relref "/docs/operations/data-management/index-compression.md" >}})。
 - **集中重启或扩容。** 多个节点同时加入集群时，主节点可以把同一份校验数据压缩一次，再发给支持该格式的节点，减少重复准备数据的工作和传输量。
 - **索引管理。** 修改索引设置、别名和读写限制，或关闭、删除索引时，主节点可以批量处理同时到达的同类操作，减少集群状态发布次数。
   任务积压时，新任务入队也会少做重复检查。更新集群状态时，会复用未变化的索引信息和分片分配信息。

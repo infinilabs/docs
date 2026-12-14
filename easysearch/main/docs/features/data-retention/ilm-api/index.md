@@ -193,6 +193,12 @@ GET /_ilm/policy
 | `sortOrder` | 排序方向 | `string` | `asc` |
 | `queryString` | 搜索过滤条件 | `string` | `*` |
 
+`sortOrder` 支持 `asc`（升序，默认）和 `desc`（降序）。例如，按策略名称降序查询前 20 条策略。
+
+```http
+GET /_ilm/policy?size=20&from=0&sortOrder=desc
+```
+
 旧分页响应示例
 
 ```json
