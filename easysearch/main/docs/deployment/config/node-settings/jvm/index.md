@@ -150,6 +150,29 @@ Easysearch 2.5.0 在默认 JDK 25 和兼容运行时 JDK 21 上均使用 G1GC。
 20-:--add-modules=jdk.incubator.vector
 ```
 
+### SIMD 加速与启用检查
+
+Easysearch 3.0.0 的内置 Lucene 通过 Java Vector API（Project Panama）使用 CPU 的 SIMD 指令，
+例如 x86_64 上的 AVX2、AVX-512 和 ARM64 上的 NEON。除[向量搜索]({{< relref "/docs/features/vector-search/_index.md#simd-硬件加速" >}})外，
+部分倒排索引（Postings）解码、文档 ID 查找、评分过滤，以及数值列存（DocValues）的批量解码和范围判断也支持 SIMD。
+
+默认发行配置已加载 `jdk.incubator.vector`。Lucene 还要求使用 HotSpot、启用 C2、未使用 JVMCI 编译器，且首选向量位宽至少为 128 位。
+在节点日志中查找以下信息，`256` 表示当前 JVM 首选的向量位宽为 256 位：
+
+```text
+Java vector incubator API enabled; uses preferredBitSize=256
+```
+
+该日志表示 Lucene 已启用 Vector API。若同时出现 `floating-point vectors only`，则只启用浮点向量加速。
+
+### 不同版本的 JDK 适配
+
+**Easysearch 3.0.0** 使用统一的向量化实现。Lucene 内置的 JDK 主版本上限为 26，启动器会将
+`org.apache.lucene.vectorization.upperJavaFeatureVersion` 设为实际运行的 JDK 主版本，因此 JDK 27 也会尝试启用。
+设置为 25 不会降低内置上限。
+
+**Easysearch 2.5.0** 的版本选择规则如下。
+
 Vector API 可以加速向量计算。启动器会自动将 `org.apache.lucene.vectorization.upperJavaFeatureVersion`
 设置为实际运行 JDK 的主版本，使 Lucene 在 JDK 26、27 上也会尝试启用 Vector API；还需满足 JVM 类型、模块可用性等条件。
 满足启用条件时，JDK 25 及以上使用发行包中的 JDK 25 向量化实现，该实现已在 JDK 26、27 上验证向量计算及 HNSW 持久化重开查询。

@@ -157,6 +157,11 @@ POST /disk-vectors/_search
 
 原生批量评分用 C++ 处理符合条件的一批候选。它由节点的运行环境决定，父中心评分则由索引设置决定。
 
+OSQ Disk 在 x86_64 和 ARM64 上都支持 SIMD 加速。Linux x86_64 默认通过
+[Java Vector API]({{< relref "/docs/deployment/config/node-settings/jvm.md#simd-加速与启用检查" >}}) 利用 AVX2 等指令，无需开启原生评分。
+ARM64（包括 Apple Silicon）的 C++ 原生库还针对 NEON 做了专门优化，利用按位与和置位计数（Popcount）
+批量计算 4-bit 查询向量与 1-bit 索引向量的点积。
+
 | 运行环境 | 如何启用 |
 | --- | --- |
 | macOS ARM64，JDK 25 | 发行包里的原生库加载成功后自动使用 |

@@ -34,6 +34,20 @@ Easysearch 3.0 新增 [OSQ HNSW 搜索](./osq-hnsw.md)，基于 Lucene 的 Optim
 | 复合查询 | query-level `knn` 可放入 `bool`、`dis_max`、`function_score` 等复合查询 |
 | 客户端 | 已验证 Elasticsearch 8.19 Java 和 Python 官方客户端 |
 
+## SIMD 硬件加速
+
+Easysearch 3.0.0 利用 SIMD（Single Instruction, Multiple Data，单指令多数据）并行处理多个向量分量，
+加速点积、余弦相似度和欧氏距离计算。使用 `dense_vector` 和 `knn` 时，无需修改映射或查询语句。
+
+| 场景 | 可使用 SIMD 的计算 |
+| --- | --- |
+| 原生 HNSW | 写入时建图、查询时计算候选向量距离 |
+| OSQ HNSW | 标量量化、量化向量评分和原精度重排 |
+| OSQ Disk | 聚类训练、批量候选评分和原精度重排 |
+| 脚本评分 | `dotProduct`、`cosineSimilarity`、`l2norm` |
+
+实际加速取决于 CPU、JVM、向量格式和维度。启用条件和日志示例见 [JVM 配置中的 SIMD 加速]({{< relref "/docs/deployment/config/node-settings/jvm.md#simd-加速与启用检查" >}})。
+
 ## 快速开始
 
 创建原生 HNSW 索引：
