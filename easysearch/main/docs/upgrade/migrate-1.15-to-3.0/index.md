@@ -118,6 +118,15 @@ GET /_alias
 - `.security` 或 `security.config_index_name` 指定的自定义安全索引，以及 ILM、调度锁、词典、模型等内部数据。
 - 自定义 `security.system_indices.indices` 是否将模块索引限制为仅管理员证书可访问；内部角色执行的后台任务也受这类规则影响。
 - 目标版本插件、词典、证书、keystore 和 JVM 参数是否齐全。
+- 使用 Java High Level REST Client、分词器或 ICU 排序键的应用，参见[Java 客户端迁移]({{< relref "/docs/upgrade/_index.md#升级到-300java-客户端" >}})
+  和[分词与 ICU 排序键升级说明]({{< relref "/docs/upgrade/_index.md#升级到-300分词与-icu-排序键" >}})，用业务样本核对兼容性。
+- 从 1.15.7 升级时，盘点应用的 `hybrid` 查询及其搜索管道。3.0.0 要求生效的管道在 Query 与 Fetch 阶段之间包含恰好一个有效的
+  `hybrid_ranker_processor`，且不能忽略处理器失败。对于 `size > 0` 的混合查询，不支持字段排序、`search_after`、`collapse`、scroll 和 rescore。
+  详见[混合搜索排序处理器]({{< relref "/docs/features/query-dsl/search-pipelines/hybrid-ranker-processor.md" >}})。
+- 使用 ILM 时，备份原始策略 JSON 或部署配置，并检查阶段年龄。3.0.0 保存策略时要求明确设置的非零 `min_age` 按阶段顺序递增或相等。
+  例如，2.5.2 中可保存的 `warm.min_age: 30d`、`cold.min_age: 7d` 不能直接重新提交到 3.0.0，应根据计龄起点和实际保留需求调整。
+  1.15.7 和 2.5.2 的首阶段年龄不会让动作等待，旧版本保存的状态也不包含首阶段年龄。3.0.0 会在进入首阶段时检查年龄，
+  应对照原始配置确认升级后策略的执行时间，必要时在全部节点升级后调整并重新提交策略。详见[状态转换条件]({{< relref "/docs/features/data-retention/ilm.md#状态转换条件" >}})。
 
 ### 3. 创建并确认升级前备份
 
@@ -522,6 +531,8 @@ GET /orders-v2/_count
 
 5. 除文档数相等外，核对完整 ID/内容、代表性查询和聚合，确认目标主副本均可用。
    数据不同或复制失败时不切换入口，保留源数据并排查。
+   默认 Reindex 使用内部版本控制，重建后的 `_version`、`_seq_no` 和 `_primary_term` 不保证与源索引一致。
+   应用依赖文档版本或条件更新时，应在切换前验证目标的更新及版本冲突处理，必要时评估外部版本控制。
 6. 若应用使用 write alias，按[alias 切换]({{< relref "/docs/operations/data-management/aliases.md" >}})将其切到 `orders-v2`；
    若应用直接使用实体索引名称，先将读写配置更新到目标。确认应用已切换后恢复写入，并验证新增、更新、删除与查询。
    源索引保持停写，完成业务验收与备份前不删除。
@@ -601,6 +612,10 @@ GET /_cat/shards?v
 安全配置加载完成后核对认证、历史业务查询与新业务读写，再处理下一台。混部的副本版本限制按第二节方法解释；真实恢复失败时停止后续升级。
 
 4. 如临时调整了分片分配设置，按升级前记录的值恢复；全部节点到 3.0.0 后，确认分片恢复完成并达到 green。
+
+混部期间，从 3.0.0 节点调用标准 ILM 策略 GET、PUT、DELETE 或 Move、Start、Stop 接口会返回 HTTP 503。
+如需读取或更新策略，可通过尚未升级的 2.x 节点使用旧版接口。全部节点升级后再使用 3.0.0 标准接口，
+并检查策略列表和删除响应的兼容性，详见[滚动升级期间的接口用法]({{< relref "/docs/features/data-retention/ilm-api.md#rolling-upgrade" >}})。
 
 ### 全量停机升级
 
@@ -712,6 +727,10 @@ GET /_cat/shards?v
 - 系统 alias 指向正确实体，安全配置修改、实际后台任务和锁释放正常。
 - 普通用户的索引、文档及字段权限没有被放宽。
 - 代表性节点重启后配置和数据可恢复，客户端、分词、语义搜索及实际使用的插件功能正常。
+- 使用混合搜索的业务应核对实际查询、搜索管道、排序和分页行为，以及融合结果的正确性。
+- 使用 ILM 的业务应检查阶段计龄和实际任务进度。配置了 `wait_for_snapshot` 时，3.0.0 要求快照在本次等待动作开始时或之后启动，
+  且核实快照身份、成功状态、所属策略以及待删除索引。旧成功记录缺少核验信息时，需等待新的可验证成功快照。
+  详见[等待快照]({{< relref "/docs/features/data-retention/ilm.md#wait_for_snapshot" >}})。
 
 #### 检查 Console 监控索引的生命周期任务
 

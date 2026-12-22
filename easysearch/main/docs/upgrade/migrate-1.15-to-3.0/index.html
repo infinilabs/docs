@@ -270,7 +270,13 @@ GET /_cat/plugins?v
 GET /_cat/indices?v&amp;expand_wildcards=all
 GET /_all/_settings?flat_settings=true&amp;expand_wildcards=all
 GET /_alias
-</code></pre></div><p>重点检查：</p><ul><li>业务索引是否使用 ZSTD、旧向量插件、自定义 codec、分词器或 ICU 排序键。</li><li>应用实际写入的索引或 write alias，以及升级期间会继续写入的后台模块。</li><li><code>.security</code> 或 <code>security.config_index_name</code> 指定的自定义安全索引，以及 ILM、调度锁、词典、模型等内部数据。</li><li>自定义 <code>security.system_indices.indices</code> 是否将模块索引限制为仅管理员证书可访问；内部角色执行的后台任务也受这类规则影响。</li><li>目标版本插件、词典、证书、keystore 和 JVM 参数是否齐全。</li></ul><h3 id=3-创建并确认升级前备份>3. 创建并确认升级前备份
+</code></pre></div><p>重点检查：</p><ul><li>业务索引是否使用 ZSTD、旧向量插件、自定义 codec、分词器或 ICU 排序键。</li><li>应用实际写入的索引或 write alias，以及升级期间会继续写入的后台模块。</li><li><code>.security</code> 或 <code>security.config_index_name</code> 指定的自定义安全索引，以及 ILM、调度锁、词典、模型等内部数据。</li><li>自定义 <code>security.system_indices.indices</code> 是否将模块索引限制为仅管理员证书可访问；内部角色执行的后台任务也受这类规则影响。</li><li>目标版本插件、词典、证书、keystore 和 JVM 参数是否齐全。</li><li>使用 Java High Level REST Client、分词器或 ICU 排序键的应用，参见<a href=/easysearch/main/docs/upgrade/#升级到-300java-客户端>Java 客户端迁移</a>
+和<a href=/easysearch/main/docs/upgrade/#升级到-300分词与-icu-排序键>分词与 ICU 排序键升级说明</a>，用业务样本核对兼容性。</li><li>从 1.15.7 升级时，盘点应用的 <code>hybrid</code> 查询及其搜索管道。3.0.0 要求生效的管道在 Query 与 Fetch 阶段之间包含恰好一个有效的
+<code>hybrid_ranker_processor</code>，且不能忽略处理器失败。对于 <code>size > 0</code> 的混合查询，不支持字段排序、<code>search_after</code>、<code>collapse</code>、scroll 和 rescore。
+详见<a href=/easysearch/main/docs/features/query-dsl/search-pipelines/hybrid-ranker-processor/>混合搜索排序处理器</a>。</li><li>使用 ILM 时，备份原始策略 JSON 或部署配置，并检查阶段年龄。3.0.0 保存策略时要求明确设置的非零 <code>min_age</code> 按阶段顺序递增或相等。
+例如，2.5.2 中可保存的 <code>warm.min_age: 30d</code>、<code>cold.min_age: 7d</code> 不能直接重新提交到 3.0.0，应根据计龄起点和实际保留需求调整。
+1.15.7 和 2.5.2 的首阶段年龄不会让动作等待，旧版本保存的状态也不包含首阶段年龄。3.0.0 会在进入首阶段时检查年龄，
+应对照原始配置确认升级后策略的执行时间，必要时在全部节点升级后调整并重新提交策略。详见<a href=/easysearch/main/docs/features/data-retention/ilm/#状态转换条件>状态转换条件</a>。</li></ul><h3 id=3-创建并确认升级前备份>3. 创建并确认升级前备份
 <a class=anchor href=#3-%e5%88%9b%e5%bb%ba%e5%b9%b6%e7%a1%ae%e8%ae%a4%e5%8d%87%e7%ba%a7%e5%89%8d%e5%a4%87%e4%bb%bd>#</a></h3><p>先按<a href=/easysearch/main/docs/features/data-retention/backup-restore/>快照仓库说明</a>注册仓库，再确认各相关节点可以访问：</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-http data-lang=http>GET /_snapshot/upgrade_repo
 POST /_snapshot/upgrade_repo/_verify
 </code></pre></div><p>仓库查询和验证成功后，创建升级前快照：
@@ -448,7 +454,9 @@ GET /orders-v1/_settings?flat_settings=true
 </code></pre></div><p>若连接中断，先通过 <code>GET /_tasks?actions=*reindex*&detailed=true</code> 核查原任务与目标数据，不直接向已有数据的目标重复提交。</p><ol start=4><li>确认 <code>timed_out=false</code>、<code>failures=[]</code>、<code>version_conflicts=0</code>，空目标的 <code>created=total</code>；再核对数据：</li></ol><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-http data-lang=http>GET /orders-v1/_count
 GET /orders-v2/_count
 </code></pre></div><ol start=5><li>除文档数相等外，核对完整 ID/内容、代表性查询和聚合，确认目标主副本均可用。
-数据不同或复制失败时不切换入口，保留源数据并排查。</li><li>若应用使用 write alias，按<a href=/easysearch/main/docs/operations/data-management/aliases/>alias 切换</a>将其切到 <code>orders-v2</code>；
+数据不同或复制失败时不切换入口，保留源数据并排查。
+默认 Reindex 使用内部版本控制，重建后的 <code>_version</code>、<code>_seq_no</code> 和 <code>_primary_term</code> 不保证与源索引一致。
+应用依赖文档版本或条件更新时，应在切换前验证目标的更新及版本冲突处理，必要时评估外部版本控制。</li><li>若应用使用 write alias，按<a href=/easysearch/main/docs/operations/data-management/aliases/>alias 切换</a>将其切到 <code>orders-v2</code>；
 若应用直接使用实体索引名称，先将读写配置更新到目标。确认应用已切换后恢复写入，并验证新增、更新、删除与查询。
 源索引保持停写，完成业务验收与备份前不删除。</li></ol><p>如果旧源索引仍保留在集群中进入 3.0.0，也必须按下一节完成写保护和 flush，不能仅因业务入口已经切走就跳过准备。</p><p>以上采用停写复制。需要不停写迁移时，须另行设计并验证增量同步，避免遗漏复制开始后的更新和删除。</p><p>也可先把符合条件的历史索引只读保留，在 3.0.0 中重建到新索引后再切换。
 若还涉及分词或 ICU 排序键变化，应按 3.0.0 的目标分析链重新生成并验证数据，不能仅以物理格式升级作为验收。
@@ -483,7 +491,9 @@ GET /_snapshot/upgrade_repo/before-3-0
 GET /_cluster/health?wait_for_status=yellow&amp;wait_for_no_initializing_shards=true&amp;wait_for_no_relocating_shards=true&amp;timeout=60s
 GET /_cat/shards?v
 </code></pre></div><p>确认当前节点为 3.0.0、节点 ID 与升级前一致、节点总数恢复，健康请求 <code>timed_out=false</code>。
-安全配置加载完成后核对认证、历史业务查询与新业务读写，再处理下一台。混部的副本版本限制按第二节方法解释；真实恢复失败时停止后续升级。</p><ol start=4><li>如临时调整了分片分配设置，按升级前记录的值恢复；全部节点到 3.0.0 后，确认分片恢复完成并达到 green。</li></ol><h3 id=全量停机升级>全量停机升级
+安全配置加载完成后核对认证、历史业务查询与新业务读写，再处理下一台。混部的副本版本限制按第二节方法解释；真实恢复失败时停止后续升级。</p><ol start=4><li>如临时调整了分片分配设置，按升级前记录的值恢复；全部节点到 3.0.0 后，确认分片恢复完成并达到 green。</li></ol><p>混部期间，从 3.0.0 节点调用标准 ILM 策略 GET、PUT、DELETE 或 Move、Start、Stop 接口会返回 HTTP 503。
+如需读取或更新策略，可通过尚未升级的 2.x 节点使用旧版接口。全部节点升级后再使用 3.0.0 标准接口，
+并检查策略列表和删除响应的兼容性，详见<a href=/easysearch/main/docs/features/data-retention/ilm-api/#rolling-upgrade>滚动升级期间的接口用法</a>。</p><h3 id=全量停机升级>全量停机升级
 <a class=anchor href=#%e5%85%a8%e9%87%8f%e5%81%9c%e6%9c%ba%e5%8d%87%e7%ba%a7>#</a></h3><ol><li>完成同样的系统与业务索引准备、进入 3.0.0 前的备份，并停止应用写入及其它写入来源。</li><li>按原部署方式正常停止全部节点，确认原进程退出。</li><li>使用完整 3.0.0 包和配套插件，沿用原数据目录、节点身份和安全配置，按新包同步 JVM 参数。</li><li>使用原服务账号先启动具备 master 角色的节点，恢复选主，再启动其它节点；通过下文最终验收后恢复可写业务的写入。</li></ol><p>全量停机不会替代系统索引迁移、历史索引写保护或 flush。</p><h3 id=在-300-中迁移仍需更新的历史内部索引>在 3.0.0 中迁移仍需更新的历史内部索引
 <a class=anchor href=#%e5%9c%a8-300-%e4%b8%ad%e8%bf%81%e7%a7%bb%e4%bb%8d%e9%9c%80%e6%9b%b4%e6%96%b0%e7%9a%84%e5%8e%86%e5%8f%b2%e5%86%85%e9%83%a8%e7%b4%a2%e5%bc%95>#</a></h3><p>如果第四节盘点时没有这类索引，直接进入最终验收。否则，先确认所有节点都已运行支持该接口的 3.0.0 构建，源索引可读，全部主副本已启动。
 使用有迁移管理权限的账号。GET 和 POST 分别需要 <code>cluster:admin/migration/get_historical_internal_indices</code> 和
@@ -519,7 +529,9 @@ GET /_alias/.infini_configs
 <a class=anchor href=#%e6%9c%80%e7%bb%88%e9%aa%8c%e6%94%b6>#</a></h3><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-http data-lang=http>GET /_cat/nodes?v&amp;h=name,version,jdk,node.role,master
 GET /_cluster/health?wait_for_status=green&amp;wait_for_no_relocating_shards=true&amp;timeout=60s
 GET /_cat/shards?v
-</code></pre></div><p>除版本和分片状态外，还需检查：</p><ul><li>历史只读索引的文档、关键查询和聚合与升级前一致；写请求被拒绝。</li><li>新建的可写业务索引支持新增、更新和删除，主副本查询结果一致。</li><li>系统 alias 指向正确实体，安全配置修改、实际后台任务和锁释放正常。</li><li>普通用户的索引、文档及字段权限没有被放宽。</li><li>代表性节点重启后配置和数据可恢复，客户端、分词、语义搜索及实际使用的插件功能正常。</li></ul><h4 id=检查-console-监控索引的生命周期任务>检查 Console 监控索引的生命周期任务
+</code></pre></div><p>除版本和分片状态外，还需检查：</p><ul><li>历史只读索引的文档、关键查询和聚合与升级前一致；写请求被拒绝。</li><li>新建的可写业务索引支持新增、更新和删除，主副本查询结果一致。</li><li>系统 alias 指向正确实体，安全配置修改、实际后台任务和锁释放正常。</li><li>普通用户的索引、文档及字段权限没有被放宽。</li><li>代表性节点重启后配置和数据可恢复，客户端、分词、语义搜索及实际使用的插件功能正常。</li><li>使用混合搜索的业务应核对实际查询、搜索管道、排序和分页行为，以及融合结果的正确性。</li><li>使用 ILM 的业务应检查阶段计龄和实际任务进度。配置了 <code>wait_for_snapshot</code> 时，3.0.0 要求快照在本次等待动作开始时或之后启动，
+且核实快照身份、成功状态、所属策略以及待删除索引。旧成功记录缺少核验信息时，需等待新的可验证成功快照。
+详见<a href=/easysearch/main/docs/features/data-retention/ilm/#wait_for_snapshot>等待快照</a>。</li></ul><h4 id=检查-console-监控索引的生命周期任务>检查 Console 监控索引的生命周期任务
 <a class=anchor href=#%e6%a3%80%e6%9f%a5-console-%e7%9b%91%e6%8e%a7%e7%b4%a2%e5%bc%95%e7%9a%84%e7%94%9f%e5%91%bd%e5%91%a8%e6%9c%9f%e4%bb%bb%e5%8a%a1>#</a></h4><p>如果监控索引由索引生命周期管理（ILM）自动管理，在全部节点升级到 3.0.0 后，通过写入别名检查新旧索引。</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-http data-lang=http>GET /_alias/.infini_metrics
 GET /.infini_metrics/_ilm/explain
 </code></pre></div><p>确认只有新索引的 <code>is_write_index</code> 为 <code>true</code>，通过别名能查询旧数据，新增监控数据落在新索引。

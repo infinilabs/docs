@@ -315,6 +315,8 @@ DELETE /_ilm/policy/logs-lifecycle
 
 成功响应为 `{"acknowledged":true}`。通过策略 GET 的 `in_use_by` 可以查找引用，再用 Explain 查看相关索引的执行状态。
 
+从 2.5.2 升级到 3.0.0 时，`DELETE /_ilm/policy/{policyID}` 的成功响应由包含 `"result": "deleted"` 改为返回 `{"acknowledged":true}`。仅支持 3.0.0 的客户端应检查 `acknowledged` 是否为 `true`。同时支持两个版本的客户端，在收到 HTTP 2xx 后，可将 `acknowledged === true` 或 `result === "deleted"` 判定为删除成功。
+
 如果索引设置或 ILM 任务仍引用该策略，请求返回 `400`。任务的当前策略和待切换策略都算引用，已禁用、失败或完成的任务也需要解绑。模板中的策略名称允许保留。
 
 删除过程中，保存同名策略的请求可能返回 `409`。删除完成后可以重新创建同名策略。删除生效后，查询会返回策略不存在。客户端超时或连接断开时，已生效的删除仍然有效。
