@@ -157,6 +157,23 @@ POST /disk-vectors/_search
 
 原生批量评分用 C++ 处理符合条件的一批候选。它由节点的运行环境决定，父中心评分则由索引设置决定。
 
+#### 当前版本
+
+在 Linux x86_64、Linux ARM64 和 macOS ARM64 上，使用 JDK 25 及以上版本时，Easysearch 默认尝试加载发行包中的原生库。
+加载成功后，符合条件的批次自动使用 C++ 评分。其他批次仍使用 Java 评分。
+Linux x86_64 还要求 JVM 可用的指令集包含 AVX2。如果原生库缺失、加载失败或 Linux 硬件不满足要求，
+节点在首次选择评分实现时记录一次原因，后续查询使用 Java 评分。
+
+Linux 节点无需显式设置 `-Deasysearch.osq_disk.native.enabled=true`。如需改用 Java 评分，在节点的 JVM 启动参数中添加以下设置并重启节点。
+
+```text
+-Deasysearch.osq_disk.native.enabled=false
+```
+
+此开关只控制 Linux 上的 OSQ Disk 原生评分，不影响 Java Vector API。删除该参数并重启节点即可恢复默认行为。
+
+#### Easysearch 3.0.0-3133
+
 OSQ Disk 在 x86_64 和 ARM64 上都支持 SIMD 加速。Linux x86_64 默认通过
 [Java Vector API]({{< relref "/docs/deployment/config/node-settings/jvm.md#simd-加速与启用检查" >}}) 利用 AVX2 等指令，无需开启原生评分。
 ARM64（包括 Apple Silicon）的 C++ 原生库还针对 NEON 做了专门优化，利用按位与和置位计数（Popcount）

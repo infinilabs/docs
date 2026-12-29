@@ -256,7 +256,7 @@ if(location.hash){const id=decodeURIComponent(location.hash.slice(1));if(idToLi.
 <a class=anchor href=#%e6%b7%b7%e5%90%88%e6%8e%92%e5%ba%8f%e5%a4%84%e7%90%86%e5%99%a8>#</a></h2><p>混合排序处理器 <code>hybrid_ranker_processor</code> 是一种重排序处理器，运行在搜索执行的查询阶段和获取阶段之间。它会拦截查询阶段的结果，然后使用 <strong>倒数排序融合算法（RRF，Reciprocal Rank Fusion）</strong> 来合并不同查询子句，最终生成排序后的搜索结果列表。</p><p>适用场景：</p><ul><li>需要融合不同搜索技术（如关键词和语义搜索）的结果</li><li>子查询的原始分数不可直接比较（如 BM25 和 KNN）</li></ul><h3 id=算法原理>算法原理
 <a class=anchor href=#%e7%ae%97%e6%b3%95%e5%8e%9f%e7%90%86>#</a></h3><p>RRF 是一种多查询融合方法，其核心计算逻辑为：</p><blockquote><ol><li>对每个文档在不同子结果集给出的排名取倒数（如排名第 k 则得分为 1/(k+60)）</li><li>将各子结果集的倒数得分相加，生成统一排序分数</li><li>按最终分数降序输出结果集</li></ol></blockquote><p>RRF 的通用计算公式如下（其中 k 为平滑常数，默认 60，query_j_rank 表示混合查询中某文档在第 j 种查询方法返回结果中的排名）：</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-fallback data-lang=fallback>rankScore(document_i) = sum(1/(k + query_1_rank), 1/(k + query_2_rank), ..., 1/(k + query_j_rank))
 </code></pre></div><h3 id=请求体字段><strong>请求体字段</strong>
-<a class=anchor href=#%e8%af%b7%e6%b1%82%e4%bd%93%e5%ad%97%e6%ae%b5>#</a></h3><p>下表列出了所有可用的请求字段。</p><table><thead><tr><th>字段</th><th>数据类型</th><th>说明</th></tr></thead><tbody><tr><td><code>combination.technique</code></td><td>String</td><td><strong>必填</strong>。指定分数组合方式，目前仅支持 <code>rrf</code>（倒数排序融合）。</td></tr><tr><td><code>combination.rank_constant</code></td><td>Integer</td><td><strong>可选</strong>。计算倒数得分前，加到文档排名的常量值（必须 ≥ 1）。默认值：60。<br>- <strong>较大值</strong>（如 100）会使分数更均匀，降低高排名结果的影响。<br>- <strong>较小值</strong>（如 10）会增大排名间的分数差异，使高排名结果更具优势。</td></tr></tbody></table><p>（注：RRF 算法适用于混合搜索场景，能够平衡关键词搜索和语义搜索的排序结果，提升整体相关性。）</p><h3 id=创建混合排序处理器>创建混合排序处理器
+<a class=anchor href=#%e8%af%b7%e6%b1%82%e4%bd%93%e5%ad%97%e6%ae%b5>#</a></h3><p>下表列出了所有可用的请求字段。</p><table><thead><tr><th>字段</th><th>数据类型</th><th>说明</th></tr></thead><tbody><tr><td><code>combination</code></td><td>Object</td><td>可选。得分融合配置。</td></tr><tr><td><code>combination.technique</code></td><td>String</td><td>可选。指定分数组合方式，目前仅支持 <code>rrf</code>（倒数排序融合）。默认 <code>rrf</code>。</td></tr><tr><td><code>combination.parameters</code></td><td>Object</td><td>可选。融合算法的参数。</td></tr><tr><td><code>combination.parameters.rank_constant</code></td><td>Integer</td><td>可选。计算倒数得分前，加到文档排名的常量值，范围 1–10000，默认值 60；放在 <code>combination</code> 其他层级或拼错参数名会报错。<br>- <strong>较大值</strong>（如 100）会使分数更均匀，降低高排名结果的影响。<br>- <strong>较小值</strong>（如 10）会增大排名间的分数差异，使高排名结果更具优势。</td></tr></tbody></table><p><code>hybrid</code> 查询必须选择包含恰好一个有效 <code>hybrid_ranker_processor</code> 的搜索管道；未选择管道、选择 <code>_none</code>、空管道或重复配置排序处理器会被拒绝。<code>hybrid</code> 不支持字段排序、<code>search_after</code>、<code>collapse</code>、scroll 和 rescore，这些组合会明确报错；不能依赖 <code>ignore_failure</code> 返回未融合结果。</p><p>（注：RRF 算法适用于混合搜索场景，能够平衡关键词搜索和语义搜索的排序结果，提升整体相关性。）</p><h3 id=创建混合排序处理器>创建混合排序处理器
 <a class=anchor href=#%e5%88%9b%e5%bb%ba%e6%b7%b7%e5%90%88%e6%8e%92%e5%ba%8f%e5%a4%84%e7%90%86%e5%99%a8>#</a></h3><p>以下请求创建一个搜索管道，其中包含混合排序处理器：</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-fallback data-lang=fallback>PUT /_search/pipeline/rrf-pipeline
 {
   &#34;rerank_processors&#34;: [
@@ -264,14 +264,16 @@ if(location.hash){const id=decodeURIComponent(location.hash.slice(1));if(idToLi.
       &#34;hybrid_ranker_processor&#34;: {
         &#34;combination&#34;: {
           &#34;technique&#34;: &#34;rrf&#34;,
-          &#34;rank_constant&#34;: 60
+          &#34;parameters&#34;: {
+            &#34;rank_constant&#34;: 60
+          }
         }
       }
     }
   ]
 }
 </code></pre></div><p>rrf-pipeline 仅用于演示，实际使用时建议配置混合搜索管道</p><h2 id=配置混合搜索管道>配置混合搜索管道
-<a class=anchor href=#%e9%85%8d%e7%bd%ae%e6%b7%b7%e5%90%88%e6%90%9c%e7%b4%a2%e7%ae%a1%e9%81%93>#</a></h2><p>为充分发挥混合搜索的优势，建议配置语义查询增强处理器 <code>semantic_query_enricher</code>，通过结合关键词搜索的精确匹配能力和语义搜索的上下文理解能力，提升整体搜索效果。</p><p>下面这个请求是在 Easysearch 中创建一个名为 search_model_aliyun 的搜索管道(search pipeline)。搜索管道允许你在搜索请求的不同阶段插入自定义逻辑。</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-fallback data-lang=fallback>PUT /_search/pipeline/search_model_aliyun
+<a class=anchor href=#%e9%85%8d%e7%bd%ae%e6%b7%b7%e5%90%88%e6%90%9c%e7%b4%a2%e7%ae%a1%e9%81%93>#</a></h2><p>为充分发挥混合搜索的优势，建议配置语义查询增强处理器 <code>semantic_query_enricher</code>，通过结合关键词搜索的精确匹配能力和语义搜索的上下文理解能力，提升整体搜索效果。</p><p>创建 <code>search_model_aliyun</code> 前，请先确认以下两点。</p><ul><li><strong>写入和查询使用兼容的向量模型。</strong> 本例假设 <code>my-index</code> 的 <code>text_vector</code> 是已索引的 <code>float</code> 类型 <code>dense_vector</code> 字段，文档向量由 <code>text-embedding-v4</code> 生成。查询模型的输出维度须与字段的 <code>dims</code> 一致。即使维度相同，不同模型的向量也未必能直接比较。如果写入时用的是 <code>text-embedding-3-small</code>，请将下方的服务地址、密钥和两处模型 ID 改为对应配置。</li><li><strong>先配置密钥。</strong> 本例使用 <code>vendor: openai</code>。请在所有安装 AI 插件的节点上按<a href=/easysearch/main/docs/integrations/ai/search-text-embedding/#pipeline-encryption-key>密钥配置说明</a>设置相同的 <code>search.pipeline.encryption_key</code>，再将 <code>&lt;api_key></code> 替换为服务的有效密钥。</li></ul><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-fallback data-lang=fallback>PUT /_search/pipeline/search_model_aliyun
 {
   &#34;rewrite_processors&#34;: [
     {
@@ -293,7 +295,9 @@ if(location.hash){const id=decodeURIComponent(location.hash.slice(1));if(idToLi.
       &#34;hybrid_ranker_processor&#34;: {
         &#34;combination&#34;: {
           &#34;technique&#34;: &#34;rrf&#34;,
-          &#34;rank_constant&#34;: 60
+          &#34;parameters&#34;: {
+            &#34;rank_constant&#34;: 60
+          }
         }
       }
     }
@@ -317,7 +321,7 @@ if(location.hash){const id=decodeURIComponent(location.hash.slice(1));if(idToLi.
 <a class=anchor href=#%e7%bb%93%e6%9e%9c%e5%a2%9e%e5%bc%ba%e5%a4%84%e7%90%86%e5%99%a8-enrich_processors%e5%8f%af%e9%80%89>#</a></h4><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-fallback data-lang=fallback>{
    &#34;hybrid_score_explanation&#34;: {}
 }
-</code></pre></div><p>这部分配置了一个混合分数解释器，它会：</p><ul><li>在搜索结果中添加解释信息</li><li>帮助理解不同部分(如文本匹配和语义相似度)对最终得分的贡献</li></ul><h2 id=使用混合查询-api-进行搜索>使用混合查询 API 进行搜索
+</code></pre></div><p>要查看各路查询对最终得分的贡献，请配置 <code>hybrid_score_explanation</code>，并在搜索请求体的顶层设置 <code>"explain": true</code>。仅配置处理器不会自动返回评分解释。</p><h2 id=使用混合查询-api-进行搜索>使用混合查询 API 进行搜索
 <a class=anchor href=#%e4%bd%bf%e7%94%a8%e6%b7%b7%e5%90%88%e6%9f%a5%e8%af%a2-api-%e8%bf%9b%e8%a1%8c%e6%90%9c%e7%b4%a2>#</a></h2><p>将 search_model_aliyun 设置为默认搜索管道</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-fallback data-lang=fallback>PUT /my-index/_settings
 {
   &#34;index.search.default_pipeline&#34; : &#34;search_model_aliyun&#34;
@@ -325,6 +329,7 @@ if(location.hash){const id=decodeURIComponent(location.hash.slice(1));if(idToLi.
 </code></pre></div><p>执行混合搜索
 以下示例请求组合了两个查询子句：<a href=/easysearch/main/docs/integrations/ai/search-text-embedding/>语义查询</a>和匹配查询。它使用上一步设置的默认搜索管道进行查询</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-fallback data-lang=fallback>GET /my-index/_search
 {
+  &#34;explain&#34;: true,
   &#34;_source&#34;: {
     &#34;exclude&#34;: [
       &#34;text_vector&#34;
@@ -343,7 +348,7 @@ if(location.hash){const id=decodeURIComponent(location.hash.slice(1));if(idToLi.
             &#34;text_vector&#34;: {
               &#34;query_text&#34;: &#34;夏季旅游首选&#34;,
               &#34;candidates&#34;: 10,
-              &#34;query_strategy&#34;: &#34;LSH_COSINE&#34;
+              &#34;query_strategy&#34;: &#34;HNSW&#34;
             }
           }
         }

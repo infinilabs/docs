@@ -104,6 +104,8 @@ POST /knowledge-base/_search
 }
 ```
 
+以上示例演示手工生成查询向量后的原生 `knn` 查询。使用 `semantic` 查询配合 `semantic_query_enricher` 搜索管道，可以在搜索请求中自动将查询文本转换为向量，详见[搜索请求文本向量化]({{< relref "../../integrations/ai/search-text-embedding.md" >}})。
+
 ### 4. 复合查询
 
 将语义搜索与关键词搜索放进同一个 `bool` 查询，获得更稳定的搜索效果。这不是

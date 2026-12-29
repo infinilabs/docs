@@ -286,7 +286,7 @@ if(location.hash){const id=decodeURIComponent(location.hash.slice(1));if(idToLi.
     }
   }
 }
-</code></pre></div><h3 id=4-复合查询>4. 复合查询
+</code></pre></div><p>以上示例演示手工生成查询向量后的原生 <code>knn</code> 查询。使用 <code>semantic</code> 查询配合 <code>semantic_query_enricher</code> 搜索管道，可以在搜索请求中自动将查询文本转换为向量，详见<a href=/easysearch/main/docs/integrations/ai/search-text-embedding/>搜索请求文本向量化</a>。</p><h3 id=4-复合查询>4. 复合查询
 <a class=anchor href=#4-%e5%a4%8d%e5%90%88%e6%9f%a5%e8%af%a2>#</a></h3><p>将语义搜索与关键词搜索放进同一个 <code>bool</code> 查询，获得更稳定的搜索效果。这不是
 <a href=/easysearch/main/docs/integrations/ai/hybrid-search/>混合搜索</a>；文档中的 Hybrid 只指搜索管道 RRF。</p><div class=highlight><pre style=color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-json data-lang=json>POST /knowledge-base/_search
 {

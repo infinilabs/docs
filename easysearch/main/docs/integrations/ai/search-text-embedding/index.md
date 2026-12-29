@@ -5,7 +5,8 @@ summary: "搜索请求文本向量化 #  Easysearch 使用搜索管道的 semant
 相关指南（先读这些） #   向量搜索 搜索管道 AI 集成  先决条件 #    服务兼容性 需满足以下任一条件：
  支持与 OpenAI API 兼容的 embedding 接口 支持 Ollama embedding 接口    插件要求 必须安装 Easysearch 的以下插件：
 knn ai   数据准备 需预先完成：
- 创建向量索引 写入向量数据 参考写入数据文本向量化    创建或更新 semantic_query_enricher 处理器 #  PUT /_search/pipeline/default_model_pipeline { &#34;rewrite_processors&#34;: [ { &#34;semantic_query_enricher&#34; : { &#34;tag&#34;: &#34;tag1&#34;, &#34;description&#34;: &#34;Sets the default embedding model&#34;, &#34;url&#34;: &#34;https://api."
+ 创建向量索引 写入向量数据 参考写入数据文本向量化    创建或更新 semantic_query_enricher 处理器 #  创建带 api_key 的管道前，请先按密钥配置说明设置加密密钥。
+PUT /_search/pipeline/default_model_pipeline { &#34;rewrite_processors&#34;: [ { &#34;semantic_query_enricher&#34; : { &#34;tag&#34;: &#34;tag1&#34;, &#34;description&#34;: &#34;Sets the default embedding model&#34;, &#34;url&#34;: &#34;https://api."
 ---
 
 
@@ -42,6 +43,7 @@ Easysearch 使用搜索管道的 `semantic_query_enricher` 处理器，协助 `s
 
 ## 创建或更新 semantic_query_enricher 处理器 {#semantic-query-enricher-processor}
 
+创建带 `api_key` 的管道前，请先按[密钥配置说明](#pipeline-encryption-key)设置加密密钥。
 ```auto
 PUT /_search/pipeline/default_model_pipeline
 {
@@ -71,12 +73,12 @@ PUT /_search/pipeline/default_model_pipeline
 | --------------------------- | -------- | ------ | ------------------------------------------------------------------------------------------------- |
 | `rewrite_processors`        | 必填     | 数组   | 处理器列表，按顺序执行。示例中为 `semantic_query_enricher`。                                      |
 | `tag`                       | 可选     | 字符串 | 处理器标签，用于调试或日志（如 `"tag1"`）。                                                       |
-| `description`               | 可选     | 字符串 | 管道描述，用于说明用途（如 “Sets the default model ID at index and field levels”）。              |
+| `description`               | 可选     | 字符串 | 处理器描述，用于说明用途（如 “Sets the default model ID at index and field levels”）。                |
 | **`url`**                   | 必填     | 字符串 | Embedding API 的完整 URL（如 `https://poloai.top/v1/embeddings`）。                               |
 | **`vendor`**                | 必填     | 字符串 | 服务提供商标识，如 `"openai"`。                                                                   |
-| **`api_key`**               | 必填     | 字符串 | API 密钥，需替换为实际值（如 `"sk-xxx"`）。                                                       |
-| **`default_model_id`**      | 可选     | 字符串 | 全局默认模型 ID，当字段未在 `vector_field_model_id` 中配置时使用（如 `text-embedding-3-small`）。 |
-| **`vector_field_model_id`** | 可选     | 对象   | 字段级模型映射，如 `{ "text_vector": "text-embedding-3-small" }`，优先级高于 `default_model_id`。 |
+| **`api_key`**               | 条件必填 | 字符串 | 当 `vendor` 为 `openai` 时，即使兼容服务本身不要求认证，执行查询也必须提供非空密钥。当 `vendor` 为 `ollama` 时可省略，处理器不会用此参数发送认证请求头。 |
+| **`default_model_id`**      | 条件必填 | 字符串 | 全局默认模型 ID，当字段未在 `vector_field_model_id` 中配置时使用（如 `text-embedding-3-small`）。与 `vector_field_model_id` 至少提供一个。 |
+| **`vector_field_model_id`** | 条件必填 | 对象   | 字段级模型映射，如 `{ "text_vector": "text-embedding-3-small" }`，优先级高于 `default_model_id`。与 `default_model_id` 至少提供一个。 |
 
 ## 查看搜索管道
 
@@ -111,6 +113,8 @@ GET _search/pipeline/default_model_pipeline
 ```
 
 `api_key` 返回带版本前缀的加密值。GET 返回的实际配置可以原样回 PUT；上方星号仅表示省略，不可作为有效密钥回写。
+
+### 配置管道加密密钥 {#pipeline-encryption-key}
 
 使用 `api_key` 前，在所有安装 AI 插件的节点的 Easysearch keystore 中设置相同的 `search.pipeline.encryption_key`。值为32个随机字节的 Base64 编码，通过 `bin/easysearch-keystore add search.pipeline.encryption_key` 交互输入。该设置不能写入 `easysearch.yml`，修改后需要重启节点，密钥丢失将无法读取已保存的凭据。未使用 `api_key` 的 Ollama 配置不需要此设置。
 
@@ -149,17 +153,25 @@ GET /my-index/_search
 
 | 参数                 | 类型      | 必填 | 默认值     | 说明                                                                          |
 | -------------------- | --------- | ---- | ---------- | ----------------------------------------------------------------------------- |
-| **`semantic`**       | `string`  | 是   | -          | 查询类型标识，表示这是一个将文本自动转成向量的查询。                          |
-| **`text_vector`**    | `string`  | 是   | -          | 目标向量字段名（需在 mapping 中定义为 `dense_vector` 类型）                   |
-| **`query_text`**     | `string`  | 是   | -          | 需要编码为向量的文本内容                                                      |
-| **`candidates`**     | `integer` | 否   | 100        | 正整数。原生 HNSW 同时映射为 `k` 和 `num_candidates`，最大10000；最终命中数仍受搜索窗口限制 |
-| **`query_strategy`** | `enum`    | 否   | AUTO      | 按字段类型选择后端。原生、已索引的 float `dense_vector` 使用 HNSW；显式 LSH 策略不能用于该字段 |
+| **`semantic`**       | `object`  | 是   | -          | 语义查询对象，内部以向量字段名（如 `text_vector`）作为键，值为该字段的查询参数对象。 |
+| **`text_vector`**（字段名） | `object` | 是 | -          | 将 `text_vector` 替换为实际向量字段名。每个 `semantic` 查询只指定一个字段，其值为包含下方参数的对象。 |
+| **`query_text`**     | `string`  | 条件必填 | -       | 要转换为向量的文本。`query_text` 和 `query_image` 至少有一个非空白值。两者都有值时，优先使用 `query_text`。 |
+| **`query_image`**    | `string`  | 条件必填 | -       | 仅当 `query_text` 缺失或为空白时使用。Easysearch 将此字符串作为 `input` 数组中的一项发送给 Embedding 服务。能否生成图像向量取决于服务和模型是否支持这种输入。 |
+| **`candidates`**     | `integer` | 否   | 100        | 正整数。原生 `dense_vector` 查询同时映射为 `k` 和 `num_candidates`，最大 10000；最终命中数仍受搜索窗口限制 |
+| **`query_strategy`** | `enum`    | 否   | AUTO      | 按字段类型选择后端。原生、已索引的 float `dense_vector` 使用原生向量查询（`HNSW` 策略）；显式 LSH 策略不能用于该字段 |
 |                      |           |      |            | - `AUTO`：自动选择；`HNSW`：显式选择原生向量查询 |
 |                      |           |      |            | - `LSH_COSINE`：局部敏感哈希 + 余弦相似度（`model: lsh, similarity: cosine`） |
 |                      |           |      |            | - `LSH_L2`：局部敏感哈希 + L2距离（`model: lsh, similarity: l2`）             |
 |                      |           |      |            | - `PERMUTATION_LSH`：排列局部敏感哈希（`model: permutation_lsh`）             |
+| **`filter`**         | `object`  | 否   | -          | 过滤查询；原生向量字段会在候选检索阶段应用过滤条件。                           |
+| **`boost`**          | `number`  | 否   | -          | 查询权重，影响语义查询在复合查询中的得分权重。                                 |
+| **`_name`**          | `string`  | 否   | -          | 查询名称，用于调试或日志定位；`semantic` 不支持 `query_name` 字段名。           |
 
-LSH 策略仅用于已有 `knn_dense_float_vector` 字段，其模型必须与策略相容。新向量索引建议使用原生 HNSW。相同默认搜索管道可通过索引别名、通配符和 data stream 选择；多个目标索引的默认管道不同（包括部分未配置）时，必须显式指定 `search_pipeline`。显式 `_none` 会跳过默认管道，Semantic 查询仍须获得模型配置。
+使用原生向量索引时，字段须为已建索引的 `dense_vector`（`index: true`、`element_type: float`）。`bfloat16` 当前不能用于语义查询。`AUTO` 和 `HNSW` 都会按字段映射使用 `hnsw`、`bbq_hnsw` 或 `bbq_disk`。使用 `bbq_disk` 前，建议结合目标数据验证召回率、延迟和重排配置。
+
+已有的 `knn_dense_float_vector` 字段仍可使用与其模型兼容的 LSH 策略，不能指定 `HNSW`。这类字段使用 `AUTO` 时默认走 `LSH_COSINE`。新向量索引建议使用原生 HNSW。
+
+相同默认搜索管道可通过索引别名、通配符和 data stream 选择；多个目标索引的默认管道不同（包括部分未配置）时，必须显式指定 `search_pipeline`。显式 `_none` 会跳过默认管道，Semantic 查询仍须获得模型配置。
 
 ### 查询结果
 
